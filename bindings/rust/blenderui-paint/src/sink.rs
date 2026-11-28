@@ -12,6 +12,13 @@ pub trait PaintSink {
     fn stroke(&mut self, r: Rect, c: Rgba, width: f32);
     /// A rounded filled rectangle.
     fn round(&mut self, r: Rect, radius: f32, c: Rgba);
+    /// A rounded rectangle's border, drawn inside it: its inner corners have
+    /// `radius - width`. Over a picture, in the surface's color, it rounds the
+    /// picture's corners. The default is a square border.
+    fn ring(&mut self, r: Rect, radius: f32, c: Rgba, width: f32) {
+        let _ = radius;
+        self.stroke(r, c, width);
+    }
     /// A straight line.
     fn line(&mut self, a: (f32, f32), b: (f32, f32), c: Rgba, width: f32);
     /// Text starting at `x`, its line box vertically centered on `cy`.

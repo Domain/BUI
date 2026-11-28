@@ -86,6 +86,9 @@ impl PaintSink for PainterSink<'_> {
     fn stroke(&mut self, r: Rect, c: CoreRgba, width: f32) {
         self.p.quad(bounds(r, self.origin), 0.0, Rgba::TRANSPARENT, color(c), width);
     }
+    fn ring(&mut self, r: Rect, radius: f32, c: CoreRgba, width: f32) {
+        self.p.quad(bounds(r, self.origin), radius, Rgba::TRANSPARENT, color(c), width);
+    }
     fn round(&mut self, r: Rect, radius: f32, c: CoreRgba) {
         self.p.quad(bounds(r, self.origin), radius, color(c), Rgba::TRANSPARENT, 0.0);
     }
