@@ -745,48 +745,47 @@ static const Range g_ranges[] = {
     {0x4e00, 0x9fff, GPU_FALLBACK_HAN},    {0xf900, 0xfaff, GPU_FALLBACK_HAN},
     {0xff00, 0xffef, GPU_FALLBACK_HAN},    {0x20000, 0x3ffff, GPU_FALLBACK_HAN},
     {0x0e00, 0x0e7f, GPU_FALLBACK_THAI},   {0x0900, 0x0dff, GPU_FALLBACK_INDIC},
+    {0x2764, 0x2764, GPU_FALLBACK_EMOJI},  {0x1f300, 0x1faff, GPU_FALLBACK_EMOJI},
     {0x2000, 0x2bff, GPU_FALLBACK_SYMBOLS}, {0x1f000, 0x1faff, GPU_FALLBACK_SYMBOLS},
 };
 
 /* Bold faces, most wanted first (bold text drawn with a real bold face, not
  * a smeared regular one); a group without one falls back to its regular. */
 static const char *g_bold_files[GPU_FALLBACK_GROUPS] = {
-    "malgunbd.ttf|NotoSansCJK-Bold.ttc|NotoSansKR-Bold.otf|NotoSansCJKkr-Bold.otf",
-    "YuGothB.ttc|meiryob.ttc|NotoSansCJK-Bold.ttc|NotoSansJP-Bold.otf|NotoSansCJKjp-Bold.otf",
-    "msyhbd.ttc|YuGothB.ttc|NotoSansCJK-Bold.ttc|NotoSansSC-Bold.otf|NotoSansCJKsc-Bold.otf",
-    "LeelaUIb.ttf|NotoSansThai-Bold.ttf",
-    "NirmalaB.ttf|NotoSansDevanagari-Bold.ttf",
+    "", "", "", "", "",
     "seguisym.ttf|NotoSansSymbols2-Regular.ttf|DejaVuSans-Bold.ttf",
-    "segoeuib.ttf|arialbd.ttf|NotoSans-Bold.ttf|DejaVuSans-Bold.ttf",
+    "seguiemj.ttf|seguisym.ttf|NotoSansSymbols2-Regular.ttf",
+    "NotoSans-Bold.ttf|segoeuib.ttf|arialbd.ttf|DejaVuSans-Bold.ttf",
 };
 
-/* Most wanted first: Windows, macOS, then Noto / DejaVu (Linux). */
+/* Most wanted first: the bundled Noto (BUI_FONT_DIR), then Windows, macOS, then Linux. */
 static const char *g_files[GPU_FALLBACK_GROUPS] = {
     /* Hangul */
-    "malgun.ttf|AppleSDGothicNeo.ttc|NotoSansCJK-Regular.ttc|NotoSansKR-Regular.otf|"
+    "NotoSansKR-Regular.otf|malgun.ttf|AppleSDGothicNeo.ttc|NotoSansCJK-Regular.ttc|"
     "NotoSansCJKkr-Regular.otf",
     /* kana */
-    "YuGothM.ttc|meiryo.ttc|msgothic.ttc|Hiragino Sans GB.ttc|NotoSansCJK-Regular.ttc|"
-    "NotoSansJP-Regular.otf|NotoSansCJKjp-Regular.otf",
+    "NotoSansJP-Regular.otf|YuGothM.ttc|meiryo.ttc|msgothic.ttc|Hiragino Sans GB.ttc|"
+    "NotoSansCJK-Regular.ttc|NotoSansCJKjp-Regular.otf",
     /* Han */
-    "msyh.ttc|YuGothM.ttc|simsun.ttc|PingFang.ttc|Hiragino Sans GB.ttc|NotoSansCJK-Regular.ttc|"
-    "NotoSansSC-Regular.otf|NotoSansCJKsc-Regular.otf",
+    "NotoSansSC-Regular.otf|msyh.ttc|YuGothM.ttc|simsun.ttc|PingFang.ttc|Hiragino Sans GB.ttc|"
+    "NotoSansCJK-Regular.ttc|NotoSansCJKsc-Regular.otf",
     /* Thai */
-    "LeelawUI.ttf|leelawui.ttf|Thonburi.ttc|NotoSansThai-Regular.ttf",
-    /* Indic: Nirmala has every script; Noto has a font per script, static on Linux
-     * (-Regular) and variable on Android (-VF), and the first that has the glyph draws */
-    "Nirmala.ttf|Kohinoor.ttc|NotoSansDevanagari-Regular.ttf|NotoSansDevanagari-VF.ttf|"
-    "NotoSansGurmukhi-Regular.ttf|NotoSansGurmukhi-VF.ttf|NotoSansBengali-Regular.ttf|"
-    "NotoSansBengali-VF.ttf|NotoSansTelugu-Regular.ttf|NotoSansTelugu-VF.ttf|"
-    "NotoSansTamil-Regular.ttf|NotoSansTamil-VF.ttf|NotoSansKannada-VF.ttf|"
-    "NotoSansMalayalam-VF.ttf|NotoSansGujarati-Regular.ttf|NotoSansOriya-Regular.ttf",
+    "NotoSansThai-Regular.ttf|LeelawUI.ttf|leelawui.ttf|Thonburi.ttc",
+    /* Indic: Noto has a font per script and the first that has the glyph draws; Nirmala has
+     * every script (16 files at most) */
+    "NotoSansDevanagari-Regular.ttf|NotoSansBengali-Regular.ttf|NotoSansGurmukhi-Regular.ttf|"
+    "NotoSansTamil-Regular.ttf|NotoSansTelugu-Regular.ttf|NotoSansGujarati-Regular.ttf|"
+    "Nirmala.ttf|Kohinoor.ttc|NotoSansKannada-VF.ttf|NotoSansMalayalam-VF.ttf|"
+    "NotoSansOriya-Regular.ttf|NotoSansDevanagari-VF.ttf|NotoSansGurmukhi-VF.ttf|"
+    "NotoSansBengali-VF.ttf|NotoSansTelugu-VF.ttf|NotoSansTamil-VF.ttf",
     /* symbols (Android's Noto symbols are subset in two files) */
     "seguisym.ttf|seguiemj.ttf|Apple Symbols.ttf|NotoSansSymbols2-Regular.ttf|"
     "NotoSansSymbols-Regular-Subsetted.ttf|NotoSansSymbols-Regular-Subsetted2.ttf|DejaVuSans.ttf",
-    /* anything else (Arabic, Hebrew, Greek and Cyrillic beyond the UI font ...); Android's
-     * Roboto covers Greek and Cyrillic */
-    "segoeui.ttf|arial.ttf|ArialHB.ttc|GeezaPro.ttc|NotoSans-Regular.ttf|DejaVuSans.ttf|"
-    "Roboto-Regular.ttf",
+    /* emoji: the colour fonts first */
+    "seguiemj.ttf|Apple Color Emoji.ttc|NotoColorEmoji.ttf|seguisym.ttf|Apple Symbols.ttf|DejaVuSans.ttf",
+    /* anything else (Arabic, Hebrew, Greek and Cyrillic beyond the UI font ...) */
+    "NotoSans-Regular.ttf|NotoSansArabic-Regular.ttf|NotoSansHebrew-Regular.ttf|segoeui.ttf|arial.ttf|"
+    "ArialHB.ttc|GeezaPro.ttc|DejaVuSans.ttf|Roboto-Regular.ttf",
 };
 
 int gpu_font_fallback_group(int cp)

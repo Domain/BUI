@@ -202,6 +202,14 @@ pub fn add_font(family: &str, bold: bool, italic: bool, data: &[u8]) -> bool {
     ok
 }
 
+/// Looks again for the system fallback fonts that were missing, such as one just downloaded
+/// into `BUI_FONT_DIR`, and draws the text that lacked them again.
+pub fn refresh_fonts() {
+    // SAFETY: no arguments; the kit rebuilds its font tables.
+    unsafe { sys::BUI_text_rescan_fonts() };
+    text::fonts_changed();
+}
+
 /// How the GPU renderer draws all text. `true`: Slug, glyph outlines
 /// evaluated in the pixel shader (sharp at any size). `false`: a per-glyph
 /// bitmap atlas like Blender's (less GPU work). Without a choice, the `slug`

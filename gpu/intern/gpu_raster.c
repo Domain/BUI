@@ -3268,6 +3268,9 @@ static int glyph_draw_info(const TextRun *e, int i, int *r_face, float *r_scale,
 static const void *glyph_bitmap(const TextRun *e, int i, float pen, int *r_x, int *r_y, int *r_w,
                                 int *r_h, const uint8_t **r_bits);
 static int glyph_smear(const FontSlot *s);
+static int face_is_color(int face);
+static int glyph_color_px(const TextRun *e, int i, float pen, int *r_x, int *r_y, int *r_w, int *r_h,
+                          const uint32_t **r_px, uint64_t *r_key);
 
 /* GPU text, one instance per glyph: Slug (outline curves evaluated in the
  * pixel shader) when the renderer supports it, else glyph bitmaps from the
@@ -3299,6 +3302,17 @@ static int gpu_text_glyphs(BuiRaster *r, TextRun *e, float x, float y, const flo
     const int passes = embolden > 0.0f ? 1 + (int)(embolden + 0.5f) : 1; /* synthetic bold */
     const FontSlot *gs = &g_fonts[glyph_slot(e, i)];
     const float pen = ox + e->gx[i];
+    if (face_is_color(face)) {
+      int cx, cy, cw, ch;
+      const uint32_t *cpx;
+      uint64_t ckey;
+      if (glyph_color_px(e, i, e->gx[i], &cx, &cy, &cw, &ch, &cpx, &ckey)) {
+        const BuiPixmap pm = {cpx, cw, ch, ckey, BUI_PIXMAP_ARGB, 0};
+        BUI_raster_image(r, (float)((int)ox + cx), (float)((int)base + cy), (float)cw, (float)ch, &pm,
+                         NULL, rgba[3], 0);
+      }
+      continue;
+    }
     if (slug) {
       float bbox[4], band[4];
       int loc[4];
@@ -3544,6 +3558,25 @@ static const void *glyph_bitmap(const TextRun *e, int i, float pen, int *r_x, in
   (void)r_bits;
   return NULL;
 }
+static int face_is_color(int face)
+{
+  (void)face;
+  return 0;
+}
+static int glyph_color_px(const TextRun *e, int i, float pen, int *r_x, int *r_y, int *r_w, int *r_h,
+                          const uint32_t **r_px, uint64_t *r_key)
+{
+  (void)e;
+  (void)i;
+  (void)pen;
+  (void)r_x;
+  (void)r_y;
+  (void)r_w;
+  (void)r_h;
+  (void)r_px;
+  (void)r_key;
+  return 0;
+}
 static int glyph_smear(const FontSlot *s)
 {
   (void)s;
@@ -3654,6 +3687,11 @@ int BUI_text_add_font(const char *family, int flags, const void *data, int len)
   }
   fonts_flush();
   return 1;
+}
+
+void BUI_text_rescan_fonts(void)
+{
+  fonts_flush();
 }
 
 /** \} */
@@ -4393,6 +4431,7 @@ static int utf8_next(const char *s, int len, int *i)
 typedef struct GlyphBmp {
   uint32_t key; /* 0 = empty */
   int16_t w, h, xoff, yoff;
+  uint8_t color; /* bits are premultiplied 0xAARRGGBB, w * h of them (a colour font) */
   uint8_t *bits;
 } GlyphBmp;
 
@@ -4454,8 +4493,26 @@ static const GlyphBmp *glyph_get(int slot, const FontSlot *s, int glyph, int pha
   FT_Face ft = ft_use(s);
   if (ft) {
     g->bits = NULL;
+    if (FT_HAS_COLOR(ft) && FT_Load_Glyph(ft, (FT_UInt)glyph, FT_LOAD_COLOR | FT_LOAD_NO_HINTING) == 0 &&
+        FT_Render_Glyph(ft->glyph, FT_RENDER_MODE_NORMAL) == 0 &&
+        ft->glyph->bitmap.pixel_mode == FT_PIXEL_MODE_BGRA && ft->glyph->bitmap.width > 0 &&
+        ft->glyph->bitmap.rows > 0)
+    {
+      const FT_Bitmap *b = &ft->glyph->bitmap;
+      w = (int)b->width;
+      h = (int)b->rows;
+      xo = ft->glyph->bitmap_left;
+      yo = -ft->glyph->bitmap_top;
+      g->bits = (uint8_t *)malloc((size_t)w * (size_t)h * 4);
+      if (g->bits) {
+        for (int y = 0; y < h; y++) {
+          memcpy(g->bits + (size_t)y * w * 4, b->buffer + (ptrdiff_t)y * b->pitch, (size_t)w * 4);
+        }
+        g->color = 1;
+      }
+    }
     /* blf_glyph_load / blf_glyph_render: light hinting, smooth light render */
-    if (FT_Load_Glyph(ft, (FT_UInt)glyph, FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_LIGHT) == 0 &&
+    else if (FT_Load_Glyph(ft, (FT_UInt)glyph, FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_LIGHT) == 0 &&
         ft->glyph->format == FT_GLYPH_FORMAT_OUTLINE)
     {
       FT_Outline *o = &ft->glyph->outline;
@@ -4542,6 +4599,20 @@ typedef void (*GlyphFn)(void *user, int slot, int glyph, float pen);
  * installed, 0 until looked for. Faces are never freed, so these stay valid. */
 #  define GROUP_FILES 16 /* the longest list: Indic, a font per script */
 static int g_fallback_face[2][GPU_FALLBACK_GROUPS][GROUP_FILES];
+
+void BUI_text_rescan_fonts(void)
+{
+  for (int w = 0; w < 2; w++) {
+    for (int g = 0; g < GPU_FALLBACK_GROUPS; g++) {
+      for (int k = 0; k < GROUP_FILES; k++) {
+        if (g_fallback_face[w][g][k] < 0) {
+          g_fallback_face[w][g][k] = 0;
+        }
+      }
+    }
+  }
+  fonts_flush();
+}
 
 /* What a run's Han characters are drawn as: Han is shared by Chinese, Japanese
  * and Korean, so a run with kana is Japanese, one with Hangul Korean, and one
@@ -4681,11 +4752,14 @@ static int list_fallback(FontSlot *s, int cp)
  * at the slot's size and style. The run's last fallback slot (`*last`) is
  * reused when its face is the one chosen. -1: no face has it, or the slot
  * table is full (it is never emptied while a run is built). */
-static int fallback_slot(int font, int cp, int *last, RunScript *rs)
+static int fallback_slot(int font, int cp, int *last, RunScript *rs, int emoji)
 {
   FontSlot *s = &g_fonts[font];
-  int face = list_fallback(s, cp);
   const int bold = (s->flags & BUI_FONT_BOLD) ? 1 : 0;
+  int face = emoji ? group_find(GPU_FALLBACK_EMOJI, bold, cp) : -1;
+  if (face < 0) {
+    face = list_fallback(s, cp);
+  }
   if (face < 0) {
     face = system_fallback(cp, bold, rs);
   }
@@ -4721,10 +4795,16 @@ static float glyph_walk(int font, const char *utf8, int len, GlyphFn fn, void *u
     if (cp == '\t') {
       cp = ' ';
     }
+    if ((cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0x200B && cp <= 0x200D)) {
+      continue; /* variation selectors and joiners draw nothing */
+    }
     int slot = font;
     int glyph = face_glyph(g_fonts[font].face, cp);
-    if (glyph == 0 && cp > ' ') {
-      const int fb = fallback_slot(font, cp, &last, &rs);
+    /* U+FE0F after a character asks for its emoji form, which the text font may also have */
+    const int emoji = i + 2 < len && (uint8_t)utf8[i] == 0xEF && (uint8_t)utf8[i + 1] == 0xB8 &&
+                      (uint8_t)utf8[i + 2] == 0x8F;
+    if ((glyph == 0 || emoji) && cp > ' ') {
+      const int fb = fallback_slot(font, cp, &last, &rs, emoji);
       if (fb >= 0) {
         slot = fb;
         glyph = face_glyph(g_fonts[fb].face, cp);
@@ -4825,7 +4905,7 @@ static const void *glyph_bitmap(const TextRun *e, int i, float pen, int *r_x, in
   const int whole = (int)floorf(px);
   const int phase = (int)((px - (float)whole) * 4.0f) & 3;
   const GlyphBmp *g = glyph_get(slot, &g_fonts[slot], e->gid[i], phase);
-  if (!g || !g->bits) {
+  if (!g || !g->bits || g->color) {
     return NULL;
   }
   *r_x = whole + g->xoff;
@@ -4834,6 +4914,35 @@ static const void *glyph_bitmap(const TextRun *e, int i, float pen, int *r_x, in
   *r_h = g->h;
   *r_bits = g->bits;
   return g;
+}
+
+static int face_is_color(int face)
+{
+#  if TEXT_FT
+  return g_faces[face].ft && FT_HAS_COLOR(g_faces[face].ft);
+#  else
+  (void)face;
+  return 0;
+#  endif
+}
+
+/* Glyph `i` of a run from a colour font: its premultiplied 0xAARRGGBB pixels, offset from the
+ * run origin, size and a texture key (unique per cache generation). 0: not a colour glyph. */
+static int glyph_color_px(const TextRun *e, int i, float pen, int *r_x, int *r_y, int *r_w, int *r_h,
+                          const uint32_t **r_px, uint64_t *r_key)
+{
+  const int slot = glyph_slot(e, i);
+  const GlyphBmp *g = glyph_get(slot, &g_fonts[slot], e->gid[i], 0);
+  if (!g || !g->color || !g->bits || g->w <= 0 || g->h <= 0) {
+    return 0;
+  }
+  *r_x = (int)floorf(pen + 0.5f) + g->xoff;
+  *r_y = g->yoff;
+  *r_w = g->w;
+  *r_h = g->h;
+  *r_px = (const uint32_t *)g->bits;
+  *r_key = (1ull << 63) | ((uint64_t)g_text_gen << 32) | (uint64_t)(g - g_glyphs + 1);
+  return 1;
 }
 
 /* The pixels synthetic bold smears the glyph bitmaps of slot `s` right by:
@@ -5110,9 +5219,14 @@ static void be_build(TextRun *e, const FontSlot *fs)
   run_glyphs(e);
   /* the mask spans every glyph drawn, a fallback face's taller ones too */
   int above = fs->ascent, below = fs->height - fs->ascent;
+  int colored = 0; /* colour glyphs are images, drawn apart from the mask */
   for (int i = 0; i < e->ng; i++) {
-    int gx, gy, gw, gh;
+    int gx, gy, gw, gh, face;
+    float scale, embolden, shear;
     const uint8_t *bits;
+    if (glyph_draw_info(e, i, &face, &scale, &embolden, &shear) && face_is_color(face)) {
+      colored = 1;
+    }
     if (glyph_bitmap(e, i, e->gx[i], &gx, &gy, &gw, &gh, &bits)) {
       above = -gy > above ? -gy : above;
       below = gy + gh > below ? gy + gh : below;
@@ -5139,7 +5253,7 @@ static void be_build(TextRun *e, const FontSlot *fs)
   for (int i = 0; i < mw * mh && !any; i++) {
     any = mask[i] != 0;
   }
-  if (!any) {
+  if (!any && !colored) {
     free(mask);
     return;
   }

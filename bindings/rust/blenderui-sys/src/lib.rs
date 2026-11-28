@@ -624,6 +624,7 @@ unsafe extern "C" {
     pub fn BK_window_gpu(win: *mut BKWindow) -> c_int;
     pub fn BUI_text_add_font(family: *const c_char, flags: c_int, data: *const c_void,
                              len: c_int) -> c_int;
+    pub fn BUI_text_rescan_fonts();
     /// The ascent, descent and line gap (em) of the face `family` draws with; 0 without one.
     pub fn BUI_text_vmetrics(family: *const c_char, flags: c_int, r_ascent: *mut c_float,
                              r_descent: *mut c_float, r_gap: *mut c_float) -> c_int;

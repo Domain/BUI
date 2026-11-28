@@ -310,6 +310,8 @@ const uint8_t *BUI_text_run_mask(const BuiTextRun *run, int *r_w, int *r_h, int 
  * `flags` (BUI_FONT_BOLD | BUI_FONT_ITALIC). Needed where the platform has no
  * font folders (wasm); elsewhere it adds to them. Returns 0 on bad data. */
 int BUI_text_add_font(const char *family, int flags, const void *data, int len);
+/* Looks again for the fallback font files that were missing (a font downloaded since). */
+void BUI_text_rescan_fonts(void);
 /* The vertical metrics, in em, of the face `family` (a CSS list: its first found
  * family) draws with: ascent and descent (both positive) and line gap, as the
  * glyphs are placed (the OS/2 Windows metrics when present). 0 without one. */
