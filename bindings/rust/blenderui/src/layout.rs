@@ -60,6 +60,9 @@ fn child_key(parent: Key, tag: &str, n: usize) -> Key {
 /// Boxes from the root down to one: an event's path (no allocation for a tree this deep).
 pub(crate) type Path = smallvec::SmallVec<[usize; 16]>;
 
+/// A box's place in painting order: see [`Frame::paint_key`].
+pub(crate) type PaintKey = smallvec::SmallVec<[(i32, u8, u32); 4]>;
+
 /// The key of the `<html>` element.
 pub(crate) const ROOT_KEY: Key = 0x68746d6c; // "html"
 
@@ -3496,7 +3499,7 @@ impl Frame {
 
     /// The topmost box under (x, y): a word, a text run, an element ...
     pub(crate) fn hit_box(&self, x: f32, y: f32, styles: &StyleStore) -> Option<usize> {
-        let mut best: Option<(i32, usize)> = None;
+        let mut best: Option<(PaintKey, usize)> = None;
         let nodes = &self.nodes;
         let index = self.hit_index.get_or_init(|| HitIndex::build(nodes)).0.as_ref();
         let mut next = 0;
@@ -3516,10 +3519,10 @@ impl Frame {
             if n.clip.is_some_and(|c| !c.contains(x, y)) || !n.bounds.contains(x, y) {
                 continue;
             }
-            // later boxes paint over earlier ones; z-index lifts a subtree
-            let z = self.z_of(i, styles);
-            if best.is_none_or(|(bz, _)| z >= bz) {
-                best = Some((z, i));
+            // the box painted last is on top
+            let key = self.paint_key(i, styles, |k| k as u32);
+            if best.as_ref().is_none_or(|(bk, _)| key >= *bk) {
+                best = Some((key, i));
             }
         }
         best.map(|(_, b)| b)
@@ -3539,7 +3542,6 @@ impl Frame {
         path
     }
 
-    /// The effective stacking level of a box (its nearest z-index).
     /// Its boxes in order-modified document order (CSS Flexbox 5.4.1, Grid 4.2: flex and grid
     /// items paint in `order`), `None` when no item has an `order` (it is tree order then).
     pub(crate) fn order_modified(&self, styles: &StyleStore) -> Option<Vec<usize>> {
@@ -3571,21 +3573,64 @@ impl Frame {
         Some(v)
     }
 
-    pub(crate) fn z_of(&self, mut i: usize, styles: &StyleStore) -> i32 {
-        // the root's box is the canvas's background: under every stacking layer, negative ones too
-        // (CSS 2 Appendix E)
-        if i == 0 {
-            return i32::MIN;
+    /// The stacking level of element box `i` when it makes a stacking context (CSS 2 §9.9.1, Appendix
+    /// E): its `z-index` on a positioned box or a flex / grid item, 0 for one made by `position: fixed`
+    /// / `sticky`, opacity or effects. None when it doesn't.
+    fn stack_level(&self, i: usize, styles: &StyleStore) -> Option<i32> {
+        let n = &self.nodes[i];
+        if n.el == NONE {
+            return None;
         }
-        loop {
-            if let Some(z) = styles[self.nodes[i].style].z_index {
-                return z;
-            }
-            match self.nodes[i].parent {
-                Some(p) => i = p,
-                None => return 0,
+        let c = &styles[n.style];
+        let item = || n.parent.is_some_and(|p| matches!(styles[self.nodes[p].style].display,
+            DisplayKind::Flex | DisplayKind::InlineFlex | DisplayKind::Grid | DisplayKind::InlineGrid));
+        match c.z_index {
+            Some(z) if c.layout.position != Position::Static || item() => Some(z),
+            _ => (matches!(c.layout.position, Position::Fixed | Position::Sticky) || c.opacity < 1.0
+                || c.effects.as_deref().is_some_and(|e| e.isolate || e.has_transform() || e.needs_pixels()))
+                .then_some(0),
+        }
+    }
+
+    /// Whether box `i` paints as one piece in its stacking context's positioned layer (Appendix E step
+    /// 8): a positioned element, or one that makes a stacking context.
+    fn atomic(&self, i: usize, styles: &StyleStore) -> bool {
+        self.nodes[i].el != NONE
+            && (styles[self.nodes[i].style].layout.position != Position::Static || self.stack_level(i, styles).is_some())
+    }
+
+    /// Box `i`'s place in painting order (CSS 2 Appendix E), as Blink's paint layers order it: for each
+    /// stacking context it paints in, from the root's down, (z-index, 1 in the positioned layer,
+    /// `rank` in tree order). A context's own box paints first, then its negative levels, its in-flow
+    /// content (in tree order), its positioned layer (z-index `auto` and 0, in tree order), then its
+    /// positive levels. A positioned box with `z-index: auto` paints its in-flow content with it, but
+    /// what is positioned under it belongs to the stacking context around it.
+    pub(crate) fn paint_key(&self, i: usize, styles: &StyleStore, rank: impl Fn(usize) -> u32) -> PaintKey {
+        let above = |k: usize| self.nodes[k].parent.filter(|_| k != 0);
+        // what `i` paints with: itself when it is atomic, else its nearest atomic ancestor (the root's);
+        // a word, its inline element's (words point at their line, not at it)
+        let mut a = if self.nodes[i].el == NONE { self.nodes[i].owner } else { i };
+        while a != 0 && !self.atomic(a, styles) {
+            a = above(a).unwrap_or(0);
+        }
+        let mut key = PaintKey::new();
+        key.push(if a == i { (i32::MIN, 0, 0) } else { (0, 0, rank(i)) });
+        while a != 0 {
+            let z = self.stack_level(a, styles).unwrap_or(0);
+            key.push((z, u8::from(z == 0), rank(a)));
+            // the group it paints in: the nearest stacking context above it
+            a = above(a).unwrap_or(0);
+            while a != 0 && self.stack_level(a, styles).is_none() {
+                a = above(a).unwrap_or(0);
             }
         }
+        key.reverse();
+        key
+    }
+
+    /// Whether some box other than the root paints out of tree order ([`paint_key`](Self::paint_key)).
+    pub(crate) fn layered(&self, styles: &StyleStore) -> bool {
+        (1..self.nodes.len()).any(|i| self.atomic(i, styles))
     }
 }
 

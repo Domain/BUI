@@ -95,6 +95,8 @@ pub(crate) struct WidgetSpec {
     pub radius: Option<f32>,
     /// A browser-look textarea with `field-sizing: content`: wraps at its width, and its height follows its lines.
     pub grow: bool,
+    /// A textarea's `wrap="off"`: its lines don't break at the width (a browser-look one wraps otherwise).
+    pub nowrap: bool,
     /// A textarea's `rows` attribute: the lines it shows at least (None: the browser's two).
     pub rows: Option<u32>,
     /// A growing textarea's CSS padding (top, right, bottom, left) in CSS px: the text sits inside it.
@@ -188,6 +190,7 @@ impl WidgetSpec {
             field_bg: None,
             radius: None,
             grow: false,
+            nowrap: false,
             rows: None,
             pad: [0.0; 4],
             max_h: None,
@@ -293,6 +296,7 @@ impl WidgetSpec {
             "textarea" => {
                 s = WidgetSpec::new(WKind::TextArea, attrs);
                 s.rows = num("rows").map(|r| r.max(1.0) as u32);
+                s.nowrap = attr(attrs, "wrap").is_some_and(|w| w.eq_ignore_ascii_case("off"));
                 s.text = Some(attr(attrs, "value").map(str::to_owned)
                     .unwrap_or_else(|| d.children.iter().filter_map(|c| match c {
                         AnyElement::Text(t) => Some(t.as_ref()),
@@ -585,6 +589,9 @@ fn sync(n: *mut sys::BKNode, old: Option<&WidgetSpec>, spec: &WidgetSpec) {
         }
         if old.is_none_or(|o| o.grow != spec.grow) {
             set_num(c"grow", f64::from(u8::from(spec.grow)));
+        }
+        if old.is_none_or(|o| o.nowrap != spec.nowrap) {
+            set_num(c"wrap", f64::from(u8::from(!spec.nowrap)));
         }
         if old.is_none_or(|o| o.radius != spec.radius) {
             set_num(c"radius", f64::from(spec.radius.unwrap_or(-1.0)));

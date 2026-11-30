@@ -1,5 +1,6 @@
 //! `field-sizing: content` on a textarea: it wraps at its width and is as tall as its lines
-//! (at least `rows`, at most `max-height`); without it the height stays the rows'.
+//! (at least `rows`, at most `max-height`); without it the height stays the rows'. A browser-look
+//! textarea wraps either way, as Chrome's does, unless `wrap="off"`.
 
 use blenderui::prelude::*;
 
@@ -114,5 +115,54 @@ fn growing_does_not_leave_the_text_scrolled() {
         let (x0, y0) = ((b.origin.x * s) as usize + 2, (b.origin.y * s) as usize + 2);
         let dark = (0..(14.0 * s) as usize).any(|dy| (0..(40.0 * s) as usize).any(|dx| (img.2[(y0 + dy) * img.0 + x0 + dx] & 0xff) < 100));
         assert!(dark, "the first line is visible at the top of the box");
+    });
+}
+
+struct Wrapping {
+    off: bool,
+}
+
+impl Render for Wrapping {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        if self.off {
+            rsx! { <body style="margin: 0"><textarea id="t" rows="2" wrap="off" style="width: 140px" value={LONG.to_string()} /></body> }
+                .into_any_element()
+        } else {
+            rsx! { <body style="margin: 0"><textarea id="t" rows="2" style="width: 140px" value={LONG.to_string()} /></body> }
+                .into_any_element()
+        }
+    }
+}
+
+/// Whether the second line of a two-row textarea has ink: a long first line wrapped onto it.
+fn second_line_inked(cx: &mut App, off: bool) -> bool {
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds {
+            origin: point(px(0.0), px(0.0)),
+            size: size(px(400.0), px(300.0)),
+        })),
+        ..Default::default()
+    };
+    let id = cx.open_window(opts, |_, cx| cx.new(|_| Wrapping { off })).unwrap().id;
+    let img = cx.draw(id);
+    let b = cx.element_bounds(id, "t").unwrap();
+    let s = img.0 as f32 / 400.0;
+    // the second 15px line, below the field's 3px inset, away from the borders
+    let (x0, x1) = (((b.origin.x + 4.0) * s) as usize, ((b.origin.x + b.size.width - 12.0) * s) as usize);
+    let (y0, y1) = (((b.origin.y + 20.0) * s) as usize, ((b.origin.y + 31.0) * s) as usize);
+    (y0..y1).any(|y| (x0..x1).any(|x| (img.2[y * img.0 + x] & 0xff) < 100))
+}
+
+#[test]
+fn wraps_at_the_width_without_field_sizing() {
+    Application::headless().run(|cx| {
+        assert!(second_line_inked(cx, false), "a long line wraps onto the second row");
+    });
+}
+
+#[test]
+fn wrap_off_keeps_one_line() {
+    Application::headless().run(|cx| {
+        assert!(!second_line_inked(cx, true), "wrap=\"off\": the line runs past the width");
     });
 }

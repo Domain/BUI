@@ -1877,10 +1877,7 @@ fn radial_shape(c: &Ctx, v: &[Tok]) -> Option<Radial> {
             Some("closest-corner") => extent = Some((true, false)),
             Some("farthest-corner") => extent = Some((true, true)),
             Some(_) => return None,
-            None => radii.push(match length(t)? {
-                Length::Percent(p) => Pos { frac: p / 100.0, px: 0.0 },
-                l => Pos { frac: 0.0, px: l.to_px(&c.u)? },
-            }),
+            None => radii.push(size_pos(c, t)?),
         }
     }
     // one radius is a circle's (and a length, not a percentage); two, an ellipse's
@@ -4206,12 +4203,7 @@ fn position(c: &Ctx, v: &[Tok]) -> Option<[Pos; 2]> {
         "right" | "bottom" => Some(1.0),
         _ => None,
     };
-    let val = |t: &Tok| -> Option<Pos> {
-        match length(t)? {
-            Length::Percent(p) => Some(Pos { frac: p / 100.0, px: 0.0 }),
-            l => l.to_px(&c.u).map(|px| Pos { frac: 0.0, px }),
-        }
-    };
+    let val = |t: &Tok| size_pos(c, t);
     let mut x: Option<Pos> = None;
     let mut y: Option<Pos> = None;
     let mut i = 0;
@@ -4266,10 +4258,15 @@ fn axis_pos(c: &Ctx, v: &[Tok], axis: usize) -> Option<Pos> {
     Some(if axis == 0 || matches!(first.first().and_then(Tok::ident), Some("top" | "bottom")) { p[axis] } else { p[0] })
 }
 
-/// One `background-size` component: `auto` is None.
+/// A length-percentage as a fraction of the box and pixels (a `calc()` mixing both splits into
+/// them); `auto` is None.
 fn size_pos(c: &Ctx, t: &Tok) -> Option<Pos> {
     match length(t)? {
         Length::Percent(p) => Some(Pos { frac: p / 100.0, px: 0.0 }),
+        Length::Calc(k) if k.has_pct() => {
+            let px = k.eval_units(&c.u, 0.0);
+            Some(Pos { frac: (k.eval_units(&c.u, 100.0) - px) / 100.0, px })
+        }
         l => l.to_px(&c.u).map(|px| Pos { frac: 0.0, px }),
     }
 }

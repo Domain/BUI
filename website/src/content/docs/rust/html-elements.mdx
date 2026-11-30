@@ -102,7 +102,7 @@ A `<textarea>` with `field-sizing: content` (`field-sizing-content`) wraps its t
 
 The textarea's own CSS padding (`p-2`) is the space around the text, inside the box, so one line is exactly the line plus the padding. `rows` is the minimum number of lines (one with `rows="1"`, the browser's two when left out). It shows whole lines up to `max-height`, then scrolls: a slim scroller, drawn as Blender's text boxes draw theirs, appears along the right edge and can be dragged or turned with the wheel.
 
-Without `field-sizing: content` a textarea keeps its `rows`, and its lines break only at Enter.
+Without `field-sizing: content` a textarea keeps the height its `rows` (or CSS `height`) give it. Its long lines still wrap at its width, as in a browser, and once there are more lines than fit, the same scroller appears. `wrap="off"` keeps each line on one row, so it runs past the edge and breaks only at Enter.
 
 Text children are `&'static str`, `String` or `SharedString`.
 

@@ -726,7 +726,7 @@ From `cargo test --test suite parity:: -- --nocapture`:
 | CSS 2.1, screen properties            | **90 / 90** rendered, 90 / 90 parsed                                              |
 | Flexbox                               | **12 / 12**                                                                       |
 | Grid                                  | **23 / 23** (including `grid-template-areas` and named lines)                     |
-| WPT CSS reftests (14 directories)     | **4,860 of 7,135** that run pass (68.1%); see [Web-platform-tests](#web-platform-tests-css-reftests) |
+| WPT CSS reftests (14 directories)     | **4,924 of 7,135** that run pass (69.0%); see [Web-platform-tests](#web-platform-tests-css-reftests) |
 | Tailwind CSS v4                       | Classes compile on first use (v4 theme, variants, arbitrary values); `tw!` checks them at compile time; a class the page's own CSS styles isn't also a utility |
 
 Beyond properties, the engine supports:

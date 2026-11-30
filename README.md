@@ -2146,7 +2146,7 @@ website's dark and light shots with `--site`). More:
 | CSS properties (Rust, JavaScript) | **261 of 745** W3C properties render, **129** more parse, **355** not recognized (mostly drafts, speech, paged media and SVG) | Partial  |
 | CSS 2.1 screen properties         | **90 of 90**                                                                                                                  | Complete |
 | Flexbox / Grid                    | **12 of 12** / **23 of 23**                                                                                                   | Complete |
-| CSS rendering (WPT reftests)      | **4,860 of 7,135** web-platform-tests CSS reftests that run pass (68.1%)                                                      | Partial  |
+| CSS rendering (WPT reftests)      | **4,924 of 7,135** web-platform-tests CSS reftests that run pass (69.0%)                                                      | Partial  |
 | Dear ImGui, C                     | **399 of 399** functions                                                                                                      | Complete |
 | Dear ImGui, Python and safe Rust  | **366 of 399** functions (Rust FFI: 385)                                                                                      | Partial  |
 | Image formats (every language)    | PNG, JPEG, WebP, GIF, BMP, TGA, QOI, HDR, PNM, SVG, TIFF, HEIC (the OS); EXR, AVIF, JPEG XL as opt-in features               | Complete |

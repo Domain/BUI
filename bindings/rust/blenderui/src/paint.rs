@@ -1154,8 +1154,8 @@ pub(crate) fn snapshot(frame: &Frame, styles: &StyleStore, tc: &mut TextCache, k
         let PaintScratch { order, mats, .. } = s;
         order.clear();
         order.extend((0..frame.nodes.len()).filter(|&i| keep(i)));
-        if frame.nodes.iter().any(|n| styles[n.style].z_index.is_some()) {
-            order.sort_by_cached_key(|&i| frame.z_of(i, styles));
+        if frame.layered(styles) {
+            order.sort_by_cached_key(|&i| frame.paint_key(i, styles, |k| k as u32));
         }
         vector_mats(frame, styles, vp, mats);
         for &i in order.iter() {
@@ -1189,8 +1189,13 @@ fn paint_frame_with(s: &mut PaintScratch, frame: &Frame, styles: &StyleStore, tc
         Some(o) => order.extend(o),
         None => order.extend(0..frame.nodes.len()),
     }
-    if frame.nodes.iter().any(|n| styles[n.style].z_index.is_some()) {
-        order.sort_by_cached_key(|&i| frame.z_of(i, styles)); // stable: tree order within a level
+    if frame.layered(styles) {
+        // within a layer, in the order above (`order`-modified tree order)
+        let mut rank = vec![0u32; order.len()];
+        for (k, &i) in order.iter().enumerate() {
+            rank[i] = k as u32;
+        }
+        order.sort_by_cached_key(|&i| frame.paint_key(i, styles, |k| rank[k]));
     }
     vector_mats(frame, styles, vp, mats);
     // the canvas's background, under every box
@@ -2752,8 +2757,13 @@ fn paint_box(n: &BoxNode, c: &Computed, p: &mut Painter, vp: (f32, f32), skip_ba
         }
         let sb = rect(b.origin.x + s.x - s.spread, b.origin.y + s.y - s.spread, w, h);
         // square corners stay square under spread
-        let corner = if r > 0.0 { (r + s.spread).max(0.0) } else { 0.0 };
-        p.shadow((sb, corner), (b, r), s.blur / 2.0, s.color);
+        let grown = |v: f32| if v > 0.0 { (v + s.spread).max(0.0) } else { 0.0 };
+        if s.blur <= 0.0 && !one_radius(&radii) {
+            // a hard shadow with corners of their own: its shape, under the box
+            p.polygon(&rounded_points(sb, radii.map(grown)), s.color);
+            continue;
+        }
+        p.shadow((sb, grown(r)), (b, r), s.blur / 2.0, s.color);
     }
     if b.size.width <= 0.0 && b.size.height <= 0.0 {
         return;

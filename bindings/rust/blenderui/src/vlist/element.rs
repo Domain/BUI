@@ -41,11 +41,12 @@ pub struct VariableList<S: ItemSource + 'static, P: Measurer + ItemPainter + 'st
     on_view_change: Option<Rc<dyn Fn(&ViewInfo)>>,
     on_copy: Option<Rc<dyn Fn(&ListState<S, P>) -> Option<String>>>,
     on_item_hover: Option<HoverListener<S, P>>,
+    on_part_hover: Option<Rc<dyn Fn(u32)>>,
 }
 
 /// The element for a list state.
 pub fn variable_list<S: ItemSource, P: Measurer + ItemPainter>(state: &Entity<ListState<S, P>>) -> VariableList<S, P> {
-    VariableList { state: *state, base: div().relative().overflow_hidden().size_full(), on_item_click: None, on_item_hit: None, on_view_change: None, on_copy: None, on_item_hover: None }
+    VariableList { state: *state, base: div().relative().overflow_hidden().size_full(), on_item_click: None, on_item_hit: None, on_view_change: None, on_copy: None, on_item_hover: None, on_part_hover: None }
 }
 
 /// A chat: a [`VariableList`] over a [`ChatList`] where a click selects a
@@ -86,6 +87,14 @@ impl<S: ItemSource, P: Measurer + ItemPainter> VariableList<S, P> {
         self
     }
 
+    /// The part of the item under the pointer, as [`ItemPainter::hit`] answers it, on every pointer
+    /// move (0 over no item or only the item itself) and when the pointer leaves.
+    #[must_use]
+    pub fn on_part_hover(mut self, f: impl Fn(u32) + 'static) -> Self {
+        self.on_part_hover = Some(Rc::new(f));
+        self
+    }
+
     /// Ctrl+C: the text to put on the clipboard (`None`: nothing is selected).
     #[must_use]
     pub fn on_copy(mut self, f: impl Fn(&ListState<S, P>) -> Option<String> + 'static) -> Self {
@@ -102,7 +111,7 @@ impl<S: ItemSource, P: Measurer + ItemPainter> Styled for VariableList<S, P> {
 
 impl<S: ItemSource, P: Measurer + ItemPainter> IntoElement for VariableList<S, P> {
     fn into_any_element(self) -> AnyElement {
-        let VariableList { state, base, on_item_click, on_item_hit, on_view_change, on_copy, on_item_hover } = self;
+        let VariableList { state, base, on_item_click, on_item_hit, on_view_change, on_copy, on_item_hover, on_part_hover } = self;
         let el = base.defer(move |window, cx, el| {
             let id = state.read(cx).id.clone();
             let known = window.bounds_of(&id);
@@ -127,6 +136,7 @@ impl<S: ItemSource, P: Measurer + ItemPainter> IntoElement for VariableList<S, P
             }));
             let (down, mv, up, wh, key, leave) = (state, state, state, state, state, state);
             let (hover_move, hover_leave) = (on_item_hover.clone(), on_item_hover);
+            let (part_move, part_leave) = (on_part_hover.clone(), on_part_hover);
             let handlers = Handlers { click: on_item_click, hit: on_item_hit };
             let taken = std::mem::replace(el, Div::new("div"));
             *el = taken
@@ -147,6 +157,9 @@ impl<S: ItemSource, P: Measurer + ItemPainter> IntoElement for VariableList<S, P
                             s.pointer_up();
                             let x = e.position.x.0 - s.bounds.origin.x;
                             let over = if x < s.bounds.size.width - SCROLLBAR_WIDTH { s.view.item_at(y) } else { None };
+                            if let Some(f) = &part_move {
+                                f(over.map_or(0, |i| s.hit_part(i, x, y)));
+                            }
                             let changed = s.hover != over;
                             if changed {
                                 s.hover = over;
@@ -168,6 +181,9 @@ impl<S: ItemSource, P: Measurer + ItemPainter> IntoElement for VariableList<S, P
                 .on_mouse_up(MouseButton::Left, move |_, _, cx| up.update(cx, |s, _| s.pointer_up()))
                 .on_hover(move |inside, w, cx| {
                     if !*inside {
+                        if let Some(f) = &part_leave {
+                            f(0);
+                        }
                         let left = leave.update(cx, |s, _| {
                             let had = s.hover.take().is_some();
                             if had && let Some(f) = &hover_leave {

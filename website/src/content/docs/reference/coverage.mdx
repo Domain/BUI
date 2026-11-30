@@ -21,7 +21,7 @@ sources: ["SYNTAX_COVERAGE.md", "docs/rust.md", "docs/qt.md", "docs/qt-coverage.
 | CSS properties (Rust, JavaScript) | **261 of 745** W3C properties render, **129** more parse | Partial |
 | CSS 2.1 screen properties | **90 of 90** | Complete |
 | Flexbox / Grid | **12 of 12** / **23 of 23** | Complete |
-| CSS rendering, web-platform-tests reftests (Rust, JavaScript) | **4,860 of 7,135** that run pass (68.1%) | Partial |
+| CSS rendering, web-platform-tests reftests (Rust, JavaScript) | **4,924 of 7,135** that run pass (69.0%) | Partial |
 | Dear ImGui, C | **399 of 399** functions | Complete |
 | Dear ImGui, Python and safe Rust | **366 of 399** functions | Partial |
 | Image formats (every language) | PNG, JPEG, WebP (animated), GIF (animated), BMP, TGA, QOI, Radiance HDR, PNM, SVG, TIFF, HEIC (through the OS); OpenEXR, AVIF (animated) and JPEG XL (animated) as opt-in features ([Images](/docs/concepts/images)) | Complete |
@@ -92,21 +92,21 @@ The property counts say what the engine handles; the [web-platform-tests](https:
 
 | Directory | Pass | Of those that run | Pass rate |
 | --- | ---: | ---: | ---: |
-| css-color | 277 | 321 | 86.3% |
-| selectors | 178 | 228 | 78.1% |
-| css-flexbox | 792 | 1,021 | 77.6% |
-| css-backgrounds | 426 | 576 | 74.0% |
-| css-grid | 1,257 | 1,773 | 70.9% |
-| css-text | 1,037 | 1,563 | 66.3% |
+| css-color | 278 | 321 | 86.6% |
+| selectors | 179 | 228 | 78.5% |
+| css-flexbox | 798 | 1,021 | 78.2% |
+| css-backgrounds | 430 | 576 | 74.7% |
+| css-grid | 1,265 | 1,773 | 71.3% |
+| css-text | 1,067 | 1,563 | 68.3% |
 | css-display | 144 | 221 | 65.2% |
 | css-sizing | 351 | 585 | 60.0% |
-| css-cascade | 28 | 51 | 54.9% |
-| css-box | 23 | 42 | 54.8% |
-| css-position | 133 | 250 | 53.2% |
-| css-align | 33 | 66 | 50.0% |
-| css-values | 85 | 197 | 43.1% |
-| css-anchor-position | 96 | 241 | 39.8% |
-| **Total** | **4,860** | **7,135** | **68.1%** |
+| css-box | 25 | 42 | 59.5% |
+| css-cascade | 29 | 51 | 56.9% |
+| css-align | 36 | 66 | 54.5% |
+| css-position | 136 | 250 | 54.4% |
+| css-values | 89 | 197 | 45.2% |
+| css-anchor-position | 97 | 241 | 40.2% |
+| **Total** | **4,924** | **7,135** | **69.0%** |
 
 Pages with scripts run them in QuickJS against a small DOM (`tests/wpt/dom.js`), so the 987 tests that need script or wait for it (`reftest-wait`) now run too. 71 are skipped: 50 embed another document, and the rest need files outside the checkout. css-grid includes the draft `grid-lanes` (masonry) layout; css-box is the new `margin-trim`.
 

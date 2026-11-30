@@ -32,6 +32,13 @@ pub trait Measurer {
     /// header, divider, image).
     fn chrome(&self, rec: &Record<'_>) -> f32;
 
+    /// Height added once `rec`'s text is wrapped into `lines` lines (a row
+    /// that only a short text needs). The default adds none.
+    fn extra(&self, rec: &Record<'_>, lines: usize) -> f32 {
+        let _ = (rec, lines);
+        0.0
+    }
+
     /// The estimator for blocks nobody measured, for this list width. The
     /// default takes the chrome of an empty record as the fixed height, the
     /// line height, half the font size per text byte, and the wrap width;
@@ -103,6 +110,6 @@ impl TextLayout {
     /// `rec`'s full height at `list_width`.
     pub fn height(&mut self, rec: &Record<'_>, m: &impl Measurer, list_width: f32, tw: TextWidth<'_>) -> Fx {
         let lines = self.lines(rec, m, list_width, tw).count();
-        Fx::from_px(f64::from(m.chrome(rec)) + lines as f64 * f64::from(m.line_height()))
+        Fx::from_px(f64::from(m.chrome(rec)) + f64::from(m.extra(rec, lines)) + lines as f64 * f64::from(m.line_height()))
     }
 }

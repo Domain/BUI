@@ -33,7 +33,8 @@ typedef struct TAData {
   uchar *soft;       /* soft[i]: line i continues line i-1 (wrapped, no newline between) */
   int nlines, caplines;
   bool grow;     /* "grow": wraps at the width, and is sized by its lines (field-sizing: content) */
-  int wrapped_w, wrapped_h; /* the node size the lines were wrapped for */
+  bool nowrap;   /* "wrap" 0: the browser look's wrap="off", one visual line per line */
+  int wrapped_px, wrapped_h; /* the wrap width (0: none) and node height the lines were made for */
   bool bar_drag;            /* the scrollbar's thumb is being dragged */
   float pad[4];             /* CSS padding (top, right, bottom, left, CSS px) of a growing field */
   float max_h;              /* CSS max-height in CSS px of a growing field (0: none) */
@@ -139,10 +140,18 @@ static int ta_split(BKNode *n, TAData *t, int wrap_px, bool store)
   return count;
 }
 
-/* The width the text may use in a node of outer width w. */
+/* Whether long lines break at the width: a growing field's do, and the browser look's do unless
+ * wrap="off" (Chrome's <textarea> is white-space: pre-wrap); Blender's text box keeps its lines. */
+static bool ta_wraps(const BKNode *n)
+{
+  const TAData *t = TAR(n);
+  return t->grow || (BK_HTML(n) && !t->nowrap);
+}
+
+/* The width the text may use in a node of outer width w (0: lines don't wrap). */
 static int ta_wrap_px(const BKNode *n, int w)
 {
-  return TAR(n)->grow && w > 0 ? BK_MAX(1, w - ta_ins(n, 1) - ta_ins(n, 3)) : 0;
+  return ta_wraps(n) && w > 0 ? BK_MAX(1, w - ta_ins(n, 1) - ta_ins(n, 3)) : 0;
 }
 
 static int visible_lines(const BKNode *n);
@@ -161,9 +170,9 @@ static int ta_bar_pad(void)
 static void ta_reindex(BKNode *n)
 {
   TAData *t = TAR(n);
-  t->wrapped_w = n->w;
-  t->wrapped_h = n->h;
   const int wrap = ta_wrap_px(n, n->w);
+  t->wrapped_px = wrap;
+  t->wrapped_h = n->h;
   t->nlines = ta_split(n, t, wrap, true);
   if (wrap > 0 && n->h > 0 && t->nlines > visible_lines(n)) {
     /* the scroller takes its width from the text */
@@ -171,11 +180,12 @@ static void ta_reindex(BKNode *n)
   }
 }
 
-/* The data, with the lines wrapped for the node's current width. */
+/* The data, with the lines wrapped for the node's current width (and look: "html" can come later). */
 static TAData *ta_sync(const BKNode *n)
 {
   TAData *t = TAR(n);
-  if (t->grow && n->w > 0 && (t->wrapped_w != n->w || t->wrapped_h != n->h)) {
+  const int wrap = ta_wrap_px(n, n->w);
+  if (wrap != t->wrapped_px || (wrap > 0 && t->wrapped_h != n->h)) {
     ta_reindex((BKNode *)n);
   }
   return t;
@@ -474,7 +484,7 @@ bool bk_textarea_delete_selection(BKNode *n)
 
 static bool ta_bar_shown(const BKNode *n, const TAData *t)
 {
-  return t->grow && t->nlines > visible_lines(n);
+  return ta_wraps(n) && t->nlines > visible_lines(n);
 }
 
 static void ta_bar_rects(const BKNode *n, const TAData *t, BKRect *track, BKRect *thumb)
@@ -751,6 +761,15 @@ static int ta_set_num(BKNode *n, const char *key, double v)
     bk_stale(n); /* the cached natural size was for another width */
     return 1;
   }
+  if (strcmp(key, "wrap") == 0) { /* 0: the browser look's wrap="off" */
+    TAData *t = TAR(n);
+    if (t->nowrap != (v == 0.0)) {
+      t->nowrap = v == 0.0;
+      ta_reindex(n);
+      bk_invalidate(n);
+    }
+    return 1;
+  }
   if (strcmp(key, "grow") == 0) { /* field-sizing: content: wrap at the width, height follows the lines */
     TAData *t = TAR(n);
     if (t->grow != (v != 0.0)) {
@@ -825,7 +844,7 @@ void bk_textarea_html_draw(BKNode *n)
     bk_clip_push(n->x + b, n->y + b, n->w - 2 * b, n->h - 2 * b);
   }
   t->scroll = BK_CLAMP(t->scroll, 0, BK_MAX(0, t->nlines - 1));
-  if (t->grow) { /* the box is as tall as its lines: scrolled past the first only when they don't all fit */
+  if (ta_wraps(n)) { /* scrolled past the first line only as far as the last one shows */
     t->scroll = BK_MIN(t->scroll, BK_MAX(0, t->nlines - visible_lines(n)));
   }
   int sa = -1, sb = -1;
