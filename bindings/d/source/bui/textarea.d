@@ -76,7 +76,13 @@ void setSelection(Node textarea, int start, int end) {
 }
 
 /// Replace the styled ranges.
-void setSpans(Node textarea, TextSpan[] spans) {
+///
+/// Generic over the element type on purpose. `TextSpan` is the shape this
+/// module documents, but a caller with its own span type — a lexer that must
+/// not import the UI to describe a keyword — should not have to copy its array
+/// into `TextSpan` just to match a struct name. Anything with `start`, `end`,
+/// `fg`, `bg`, `hasFg` and `hasBg` goes straight through.
+void setSpans(S)(Node textarea, S[] spans) {
     auto raw = new BKTextSpan[spans.length];
     foreach (i, span; spans) {
         raw[i].start = span.start;
