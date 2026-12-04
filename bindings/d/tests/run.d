@@ -208,6 +208,11 @@ private void testTextarea() {
     check(textarea.str("value") == "aello", "textarea delete");
 
     setSpans(textarea, [TextSpan.foreground(0, 2, [1, 0, 0, 1])]);
+    // Clearing a textarea is spelled two ways that predate `setSpans` being
+    // generic: `[]` deduces `void`, and a bare `null` cannot deduce anything.
+    // Both have to keep compiling, so both are called here.
+    setSpans(textarea, []);
+    setSpans(textarea, null);
     see(textarea, 0);
 
     textarea.free();

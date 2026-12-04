@@ -82,18 +82,38 @@ void setSelection(Node textarea, int start, int end) {
 /// not import the UI to describe a keyword — should not have to copy its array
 /// into `TextSpan` just to match a struct name. Anything with `start`, `end`,
 /// `fg`, `bg`, `hasFg` and `hasBg` goes straight through.
+///
+/// The two ways of saying "no spans" predate the parameter being generic and
+/// still have to compile. `setSpans(textarea, [])` arrives here as `void[]`,
+/// which has no elements to read fields from — and nothing to draw either.
+/// `setSpans(textarea, null)` never gets here at all: a bare `null` has no
+/// element type to deduce `S` from, so it lands on the overload below.
 void setSpans(S)(Node textarea, S[] spans) {
-    auto raw = new BKTextSpan[spans.length];
-    foreach (i, span; spans) {
-        raw[i].start = span.start;
-        raw[i].end = span.end;
-        raw[i].fg[] = span.fg[];
-        raw[i].bg[] = span.bg[];
-        raw[i].has_fg = span.hasFg ? 1 : 0;
-        raw[i].has_bg = span.hasBg ? 1 : 0;
+    static if (is(S == void)) {
+        BK_textarea_set_spans(requireHandle(textarea, "Textarea.setSpans",
+                                            "no textarea node"), null, 0);
     }
-    BK_textarea_set_spans(requireHandle(textarea, "Textarea.setSpans", "no textarea node"),
-                          raw.ptr, cast(int) raw.length);
+    else {
+        auto raw = new BKTextSpan[spans.length];
+        foreach (i, span; spans) {
+            raw[i].start = span.start;
+            raw[i].end = span.end;
+            raw[i].fg[] = span.fg[];
+            raw[i].bg[] = span.bg[];
+            raw[i].has_fg = span.hasFg ? 1 : 0;
+            raw[i].has_bg = span.hasBg ? 1 : 0;
+        }
+        BK_textarea_set_spans(requireHandle(textarea, "Textarea.setSpans",
+                                            "no textarea node"),
+                              raw.ptr, cast(int) raw.length);
+    }
+}
+
+/// Clear every span, which is what `setSpans(textarea, null)` has always
+/// meant. Spelling it out is what keeps that call compiling: overload
+/// resolution runs before the template can be instantiated and fails there.
+void setSpans(Node textarea, typeof(null) spans) {
+    setSpans!TextSpan(textarea, null);
 }
 
 /// Byte offset under window pixel `x`, `y`.
