@@ -28,6 +28,7 @@ void main() {
     testTextarea();
     testCanvas();
     testTree();
+    testTabs();
     testMenus();
     testCustom();
     testTouch();
@@ -282,6 +283,108 @@ private void testTree() {
     check(rowCount(tree) == 0, "empty tree");
 
     tree.free();
+}
+
+private __gshared float[4] tabBoxAlone, tabBoxWithIcon, tabIconBox;
+
+private void testTabs() {
+    // A tab's two marks, drawn by the host: the icon box at its left, the close
+    // box at its right. The kit keeps the layout - the tab's width, the gap
+    // either side of the label - and a press in the close box is a close, not a
+    // selection.
+    auto root = new Node("frame");
+    auto strip = new Node("tabs");
+    strip.pack("fill", 1);
+    root.add(strip);
+    auto pageA = new Node("label");
+    auto pageB = new Node("label");
+    pageA.set("text", "one");
+    pageB.set("text", "two");
+    strip.add(pageA);
+    strip.add(pageB);
+    strip.setStrs("items", ["alpha", "beta"]);
+    strip.set("current", 0);
+
+    auto context = new Context(root);
+    auto raster = new Raster(320, 120);
+
+    // Close boxes alone: one 16px box per tab, the second one here.
+    int closes, wrongBox;
+    strip.setTabClose((TabMark at) {
+        ++closes;
+        if (at.part != TabMarkPart.close || at.w != 16 || at.h != 16) {
+            ++wrongBox;
+        }
+        if (at.index == 1) {
+            tabBoxAlone = [at.x, at.y, at.w, at.h];
+        }
+    });
+    context.render(raster, true);
+    check(closes == 2, "one close box per tab");
+    check(wrongBox == 0, "a close mark is a 16px box");
+
+    // An icon box on the left widens every tab by the icon and its gap, so the
+    // second tab's close box moves right by two of them (its own tab, then the
+    // one before it) - and by less than two units.
+    strip.setTabIcon((TabMark at) {
+        if (at.index == 1) {
+            tabIconBox = [at.x, at.y, at.w, at.h];
+        }
+    });
+    strip.setTabClose((TabMark at) {
+        if (at.index == 1) {
+            tabBoxWithIcon = [at.x, at.y, at.w, at.h];
+        }
+    });
+    context.render(raster, true);
+    const float shifted = tabBoxWithIcon[0] - tabBoxAlone[0];
+    check(tabIconBox[0] > 0 && tabIconBox[2] == 16, "an icon mark is a 16px box");
+    check(shifted > 32 && shifted < 32 + 2 * unit(), "an icon box widens its tab by icon + gap");
+    check(tabIconBox[0] < tabBoxWithIcon[0], "the icon is at the tab's left, the close box at its right");
+
+    // A press in the close box: the host hears which tab, and nothing is selected.
+    int closed = -1;
+    int selected = -1;
+    strip.on(BK_EV_CLOSE, (NodeEvent e) {
+        closed = cast(int) e.a;
+    });
+    strip.on(BK_EV_CHANGE, (NodeEvent e) {
+        selected = cast(int) e.a;
+    });
+    context.press(cast(int) (tabBoxWithIcon[0] + 8), cast(int) (tabBoxWithIcon[1] + 8), 0);
+    context.release(cast(int) (tabBoxWithIcon[0] + 8), cast(int) (tabBoxWithIcon[1] + 8), 0);
+    check(closed == 1, "the close box reports its tab");
+    check(selected == -1 && strip.num("current") == 0, "a press in the close box does not select");
+
+    // Without a close box there is nothing to close: the same strip is a row of
+    // tabs again, and a press on a tab selects it (its icon box included - the
+    // icon is a mark, not a button).
+    strip.setTabClose(null);
+    closed = -1;
+    context.render(raster, true);
+    context.press(cast(int) (tabIconBox[0] + 8), cast(int) (tabIconBox[1] + 8), 0);
+    context.release(cast(int) (tabIconBox[0] + 8), cast(int) (tabIconBox[1] + 8), 0);
+    check(closed == -1, "without a close box nothing closes");
+    check(selected == 1, "a press on a tab selects it");
+
+    // The marks know the state: the current tab, and the one under the pointer.
+    int activeIndex = -1, hotIndex = -1;
+    strip.setTabIcon((TabMark at) {
+        if (at.active) {
+            activeIndex = at.index;
+        }
+        if (at.hot) {
+            hotIndex = at.index;
+        }
+    });
+    context.motion(cast(int) (tabIconBox[0] + 8), cast(int) (tabIconBox[1] + 8), 0);
+    context.render(raster, true);
+    check(activeIndex == 1, "the mark knows the current tab");
+    check(hotIndex == 1, "the mark knows the tab under the pointer");
+
+    raster.free();
+    context.free();
+    root.free();
 }
 
 private void testMenus() {
