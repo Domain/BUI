@@ -221,12 +221,26 @@ A `"tree"` node draws rows of `TreeItem`s. The kit lays the rows out, keeps the
 labels and draws its own icons; the host can take the two marks over:
 
 ```d
+import bui;
+
+auto root = new Node("frame");
+auto tree = new Node("tree");
+root.add(tree);
+
+auto src = new TreeItem("src");
+src.add(new TreeItem("main.d"));
+setRoots(tree, [src, new TreeItem("README.md")]);
+
 tree.setRowIcon((RowIcon at) {
     /* at.part: the disclosure or the item's icon; at.icon: the id the kit
        would have drawn; at.cx/at.cy/at.size: the mark's box; at.color: the
        row's ink; at.selected: whether the row is the selected one;
        at.raster: the frame's target, valid only during the call */
 });
+
+auto context = new Context(root);
+auto raster = new Raster(320, 200);
+context.render(raster, true);
 ```
 
 The kit still places the label, so the text does not move: only the marks
@@ -236,6 +250,8 @@ its icon vocabulary. The raw API is `BK_tree_set_row_icon`.
 A tree's metrics are node properties, and each one defaults to Blender's:
 
 ```d
+auto tree = new Node("tree"); /* or the tree from the example above */
+
 tree.set("row_h", 24);  /* how tall a row is */
 tree.set("indent", 18); /* how far one level steps in */
 tree.set("guides", 0);  /* the hierarchy lines under expanded parents */

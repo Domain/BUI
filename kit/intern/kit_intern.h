@@ -654,6 +654,7 @@ typedef struct BKUndo {
 struct BKContext {
   BKNode *root, *header;
   BKHost host;
+  void *user; /* the binding's own pointer (BK_context_set_user): a window host replaces host.data */
   BKNode *hover, *grab, *focus, *modal;
   /* what BK_ime_state last reported: the edited node and the candidate window position */
   struct {

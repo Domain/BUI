@@ -418,13 +418,28 @@ private void testTree() {
     // released sink. The probe runs on its own thread: a dead stack slot on
     // this one would keep the sink alive by itself, and the test would pass
     // with the bug it is meant to catch.
-    int afterOn, released;
-    released = 0;
-    markEpochProbe(&afterOn, &released);
+    markProbeCalls = 0;
+    markProbeReleased = 0;
+    markEpochProbe(&markProbeCalls, &markProbeReleased);
     GC.collect();
-    check(afterOn == 0, "the probe tree has no rows of its own");
-    check(released == 0, "a handler under another epoch does not release a mark");
+    check(markProbeCalls == 0, "the probe tree has no rows of its own");
+    check(markProbeReleased == 0, "a handler under another epoch does not release a mark");
     freeMarkProbe();
+
+    // The sink lives in the owning ancestor's store, so when the collector
+    // takes that ancestor it must also take the native callbacks: a surviving
+    // tree must not draw into the released sink.
+    int staleMarkCalls;
+    auto markSurvivor = collectedMarkProbe(&staleMarkCalls);
+    GC.collect();
+    new Node("frame").free(); // frees what the collection queued
+    auto markContext = new Context(markSurvivor);
+    auto markRaster = new Raster(160, 120);
+    markContext.render(markRaster, true);
+    check(staleMarkCalls == 0, "a collected owner clears its surviving tree's marks");
+    markRaster.free();
+    markContext.free();
+    markSurvivor.free();
 
     // In multi-select mode the painted rows are the marked ones, and the host's
     // mark has to agree with them rather than with the active item.
@@ -1729,6 +1744,10 @@ private RowIconHandler captureMarkFlag(int* calls, int* released) {
 /// and in the broken one the handler's epoch drops it.
 private __gshared Node g_markProbeHost;
 
+/// The probe's counters outlive the probe: the sink may be finalized after the
+/// call returns, and a stack slot would be gone by then.
+private __gshared int markProbeCalls, markProbeReleased;
+
 /// Register a mark and then a handler on a tree, and report whether the
 /// mark's sink was released. A thread gives the probe a stack the main
 /// collector no longer scans, so nothing but the owner reaches the sink.
@@ -1750,4 +1769,25 @@ private void freeMarkProbe() {
         g_markProbeHost.free();
         g_markProbeHost = null;
     }
+}
+
+/// Build a frame around a marked tree and return the tree. The frame is
+/// reachable only through the tree's native parent, so the next collection
+/// takes it; a thread gives the probe a stack the main collector no longer
+/// scans, so no D reference keeps the frame alive.
+private Node collectedMarkProbe(int* calls) {
+    Node tree;
+    auto thread = new Thread({
+        auto host = new Node("frame");
+        auto t = new Node("tree");
+        host.add(t);
+        auto folder = new TreeItem("src");
+        folder.add(new TreeItem("main.d"));
+        setRoots(t, [folder]);
+        t.setRowIcon((RowIcon at) { ++*calls; });
+        tree = t;
+    });
+    thread.start();
+    thread.join();
+    return tree;
 }

@@ -237,6 +237,24 @@ private struct HandlerStore {
     void drop() {
         first = null;
     }
+
+    /// Invalidate every handler without releasing attached objects. A
+    /// borrowed wrapper's native node is the kit's and may still draw through
+    /// an attached sink, so the sink must stay reachable; only the handlers
+    /// registered through this wrapper go. Entries that hold no sink are
+    /// unlinked, so they do not keep their closures alive.
+    void clearHandlers() {
+        for (auto p = &first; *p !is null;) {
+            auto entry = *p;
+            entry.set = HandlerSet.init;
+            if (entry.attached is null) {
+                *p = entry.next;
+            }
+            else {
+                p = &entry.next;
+            }
+        }
+    }
 }
 
 /// The existing wrapper for a C node, owned or borrowed, if any.
@@ -334,6 +352,10 @@ final class Node {
         handle = null;
         BK_node_set_ref(h, null);
         BK_custom_set(h, null, null); /* a custom node's handlers are D objects; 0 for other nodes */
+        // A D-owned descendant survives BK_node_free, but a host-drawn mark's
+        // sink belongs to this wrapper's store and becomes unreachable with
+        // it. Clear the native callbacks now, without touching that store.
+        BK_node_clear_marks(h);
         deferFree(h, false);
     }
 
@@ -350,9 +372,12 @@ final class Node {
             // The kit may have freed the native node before this wrapper's
             // destructor runs; never dereference `h` here. A new epoch makes
             // the owning wrapper ignore handlers registered through this
-            // borrowed wrapper, and a later `on()` replaces them.
+            // borrowed wrapper, and a later `on()` replaces them. The store
+            // keeps its attached objects: the native node is still the kit's
+            // and may draw through a mark's sink, so that sink must stay
+            // reachable until the callback is replaced or the node is freed.
             handlerEpoch_ = nextHandlerEpoch();
-            store_.drop();
+            store_.clearHandlers();
             hasHandlers_ = false;
             freeing = false;
             return;

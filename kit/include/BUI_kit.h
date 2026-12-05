@@ -381,6 +381,12 @@ typedef void (*BKRowIconFn)(void *user, const BKRowIcon *mark);
  * icons again). The tree keeps neither: release them in the callback's owner. */
 void BK_tree_set_row_icon(BKNode *tree, BKRowIconFn draw, void *user);
 
+/* Clear the host-drawn marks of `node` and its descendants without calling
+ * them and without touching layout. A binding that owns a mark's callback
+ * object calls this before the kit frees a subtree whose surviving nodes would
+ * otherwise keep a pointer to that object. */
+void BK_node_clear_marks(BKNode *node);
+
 /* Menus. A spec array describes items; nested submenus via `sub`. */
 typedef struct BKMenuSpec {
   const char *text;     /* NULL or "-" = separator */
@@ -910,6 +916,12 @@ void BK_context_set_host(BKContext *ctx, const BKHost *host);
  * detached. A host that draws its own widgets into the kit finds its own
  * object back this way: the kit calls back with no other handle. */
 void *BK_context_host_data(BKContext *ctx);
+/* The binding's own pointer, stored and returned as it is. A native window
+ * replaces BKHost.data with its own pointer (the window), so a binding that
+ * needs its object back from a callback keeps it here: the kit never reads or
+ * frees it. NULL by default, and the binding clears it before freeing. */
+void BK_context_set_user(BKContext *ctx, void *user);
+void *BK_context_user(BKContext *ctx);
 void BK_context_set_header(BKContext *ctx, BKNode *header); /* fixed top bar */
 BKNode *BK_context_root(BKContext *ctx);
 
