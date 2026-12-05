@@ -28,6 +28,7 @@ void main() {
     testTextarea();
     testCanvas();
     testTree();
+    testTabs();
     testMenus();
     testCustom();
     testTouch();
@@ -465,6 +466,210 @@ private void testTree() {
     raster.free();
     context.free();
     frame.free();
+}
+
+private __gshared float[4] tabBoxAlone, tabBoxWithIcon, tabIconBox;
+
+private void testTabs() {
+    // A tab's two marks, drawn by the host: the icon box at its left, the close
+    // box at its right. The kit keeps the layout - the tab's width, the gap
+    // either side of the label - and a press in the close box is a close, not a
+    // selection.
+    auto root = new Node("frame");
+    auto strip = new Node("tabs");
+    strip.pack("fill", 1);
+    root.add(strip);
+    auto pageA = new Node("label");
+    auto pageB = new Node("label");
+    pageA.set("text", "one");
+    pageB.set("text", "two");
+    strip.add(pageA);
+    strip.add(pageB);
+    strip.setStrs("items", ["alpha", "beta"]);
+    strip.set("current", 0);
+
+    auto context = new Context(root);
+    auto raster = new Raster(320, 120);
+
+    // Close boxes alone: one 16px box per tab, the second one here.
+    int closes, wrongBox;
+    strip.setTabClose((TabMark at) {
+        ++closes;
+        if (at.part != TabMarkPart.close || at.w != 16 || at.h != 16) {
+            ++wrongBox;
+        }
+        if (at.index == 1) {
+            tabBoxAlone = [at.x, at.y, at.w, at.h];
+        }
+    });
+    context.render(raster, true);
+    check(closes == 2, "one close box per tab");
+    check(wrongBox == 0, "a close mark is a 16px box");
+
+    // An icon box on the left widens every tab by the icon and its gap, so the
+    // second tab's close box moves right by two of them (its own tab, then the
+    // one before it) - and by less than two units.
+    strip.setTabIcon((TabMark at) {
+        if (at.index == 1) {
+            tabIconBox = [at.x, at.y, at.w, at.h];
+        }
+    });
+    strip.setTabClose((TabMark at) {
+        if (at.index == 1) {
+            tabBoxWithIcon = [at.x, at.y, at.w, at.h];
+        }
+    });
+    context.render(raster, true);
+    const float shifted = tabBoxWithIcon[0] - tabBoxAlone[0];
+    check(tabIconBox[0] > 0 && tabIconBox[2] == 16, "an icon mark is a 16px box");
+    check(shifted > 32 && shifted < 32 + 2 * unit(), "an icon box widens its tab by icon + gap");
+    check(tabIconBox[0] < tabBoxWithIcon[0], "the icon is at the tab's left, the close box at its right");
+
+    // A press in the close box: the host hears which tab, and nothing is selected.
+    int closed = -1;
+    int selected = -1;
+    strip.on(BK_EV_CLOSE, (NodeEvent e) {
+        closed = cast(int) e.a;
+    });
+    strip.on(BK_EV_CHANGE, (NodeEvent e) {
+        selected = cast(int) e.a;
+    });
+    context.press(cast(int) (tabBoxWithIcon[0] + 8), cast(int) (tabBoxWithIcon[1] + 8), 0);
+    context.release(cast(int) (tabBoxWithIcon[0] + 8), cast(int) (tabBoxWithIcon[1] + 8), 0);
+    check(closed == 1, "the close box reports its tab");
+    check(selected == -1 && strip.num("current") == 0, "a press in the close box does not select");
+
+    // Without a close box there is nothing to close: the same strip is a row of
+    // tabs again, and a press on a tab selects it (its icon box included - the
+    // icon is a mark, not a button).
+    strip.setTabClose(null);
+    closed = -1;
+    context.render(raster, true);
+    context.press(cast(int) (tabIconBox[0] + 8), cast(int) (tabIconBox[1] + 8), 0);
+    context.release(cast(int) (tabIconBox[0] + 8), cast(int) (tabIconBox[1] + 8), 0);
+    check(closed == -1, "without a close box nothing closes");
+    check(selected == 1, "a press on a tab selects it");
+
+    // The marks know the state: the current tab, and the one under the pointer.
+    int activeIndex = -1, hotIndex = -1;
+    strip.setTabIcon((TabMark at) {
+        if (at.active) {
+            activeIndex = at.index;
+        }
+        if (at.hot) {
+            hotIndex = at.index;
+        }
+    });
+    context.motion(cast(int) (tabIconBox[0] + 8), cast(int) (tabIconBox[1] + 8), 0);
+    context.render(raster, true);
+    check(activeIndex == 1, "the mark knows the current tab");
+    check(hotIndex == 1, "the mark knows the tab under the pointer");
+
+    // A mark larger than the base header grows the header instead of being
+    // painted under the page.
+    strip.setTabIcon((TabMark at) {}, 16);
+    const int shortHeader = strip.natural()[1];
+    float tallY, tallH;
+    strip.setTabIcon((TabMark at) {
+        tallY = at.y;
+        tallH = at.h;
+    }, 32);
+    const int tallHeader = strip.natural()[1];
+    context.render(raster, true);
+    check(tallHeader > shortHeader, "the header grows with a taller mark");
+    check(tallH == 32 && tallY >= strip.rect()[1] + 2, "a tall mark starts inside the header");
+
+    // A handler that throws must not unwind through the kit's frame: the
+    // exception comes back from render(), after the frame has completed.
+    strip.setTabIcon((TabMark at) { throw new Exception("mark broke"); });
+    bool threw;
+    try {
+        context.render(raster, true);
+    }
+    catch (Exception e) {
+        threw = e.msg == "mark broke";
+    }
+    check(threw, "a throwing mark is rethrown after the frame finishes");
+
+    // The close box is a square: a press below it, in the same column, is not
+    // a close.
+    strip.setTabIcon(null);
+    float closeBoxY;
+    strip.setTabClose((TabMark at) {
+        closeBoxY = at.y;
+    }, 16);
+    context.render(raster, true);
+    closed = -1;
+    context.press(cast(int) (tabBoxAlone[0] + 8), cast(int) (closeBoxY + 40), 0);
+    check(closed == -1, "a press below the close box does not close");
+
+    // The mark's sink belongs to the node, not to a handler's lifetime: a
+    // handler registered under a different epoch replaces the entry's
+    // handlers, and it must not drop the sink - or the kit would call into a
+    // released sink. The probe runs on its own thread: a dead stack slot on
+    // this one would keep the sink alive by itself, and the test would pass
+    // with the bug it is meant to catch.
+    int afterOn, released;
+    released = 0;
+    tabEpochProbe(&afterOn, &released);
+    GC.collect();
+    check(released == 0, "a handler under another epoch does not release a tab mark");
+    freeTabProbe();
+
+    raster.free();
+    context.free();
+    root.free();
+}
+
+/// A probe for a mark's sink: its destructor reports that the handler which
+/// owned it was released, so the caller can see a lost sink.
+private final class TabMarkFlag {
+    int* released;
+    int ticks;
+    this(int* released) {
+        this.released = released;
+    }
+    ~this() {
+        ++*released;
+    }
+}
+
+/// A tab mark handler that owns a flag nothing else reaches: the flag is
+/// released only when the handler is, so the collector reports a lost sink.
+private TabMarkHandler captureTabMarkFlag(int* calls, int* released) {
+    auto flag = new TabMarkFlag(released);
+    return (TabMark at) {
+        ++*calls;
+        flag.ticks = flag.ticks;
+    };
+}
+
+/// A host that outlives the probe thread, so the tabs' owner keeps the mark's
+/// sink: in the fixed binding the sink stays attached to the owner, and in the
+/// broken one the handler's epoch drops it.
+private __gshared Node g_tabProbeHost;
+
+/// Register a mark and then a handler on a tabs node, and report whether the
+/// mark's sink was released. A thread gives the probe a stack the main
+/// collector no longer scans, so nothing but the owner reaches the sink.
+private void tabEpochProbe(int* calls, int* released) {
+    auto thread = new Thread({
+        auto host = new Node("frame");
+        auto tabs = new Node("tabs");
+        host.add(tabs);
+        tabs.setTabIcon(captureTabMarkFlag(calls, released));
+        tabs.on((NodeEvent e) { });
+        g_tabProbeHost = host;
+    });
+    thread.start();
+    thread.join();
+}
+
+private void freeTabProbe() {
+    if (g_tabProbeHost !is null) {
+        g_tabProbeHost.free();
+        g_tabProbeHost = null;
+    }
 }
 
 private void testMenus() {
