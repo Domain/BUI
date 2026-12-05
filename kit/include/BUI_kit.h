@@ -317,27 +317,6 @@ void BK_histogram_set(BKNode *hist, const float *bins, int n, int channels);
 /* Grid view preview colors (alpha 0 = use the item's icon). */
 void BK_gridview_set_colors(BKNode *grid, const float (*colors)[4], int n);
 
-/* Tree items (owned by their host ref; trees retain the refs). */
-BKTreeItem *BK_tree_item_new(const char *label, int icon);
-void BK_tree_item_free(BKTreeItem *item);
-void BK_tree_item_set_ref(BKTreeItem *item, void *ref);
-void *BK_tree_item_ref(const BKTreeItem *item);
-BKTreeItem *BK_tree_item_parent(const BKTreeItem *item); /* NULL for a root */
-void BK_tree_item_add(BKTreeItem *parent, BKTreeItem *child);
-void BK_tree_item_clear(BKTreeItem *parent); /* detach (and release) all children */
-void BK_tree_item_set(BKTreeItem *item, const char *key, double value);
-double BK_tree_item_get(const BKTreeItem *item, const char *key);
-void BK_tree_item_set_label(BKTreeItem *item, const char *label);
-const char *BK_tree_item_label(const BKTreeItem *item);
-int BK_tree_item_child_count(const BKTreeItem *item);
-BKTreeItem *BK_tree_item_child(const BKTreeItem *item, int i);
-void BK_tree_set_roots(BKNode *tree, BKTreeItem *const *roots, int n);
-BKTreeItem *BK_tree_selected(BKNode *tree);
-void BK_tree_select(BKNode *tree, BKTreeItem *item);
-int BK_tree_row_count(BKNode *tree);
-BKTreeItem *BK_tree_row(BKNode *tree, int row);
-void BK_tree_row_rect(BKNode *tree, int row, int r_rect[4]);
-
 /* A tab's two marks, drawn by the host.
  *
  * Blender's tabs are labels; a browser's are an icon, a name and a close box.
@@ -372,6 +351,27 @@ typedef void (*BKTabMarkFn)(void *user, const BKTabMark *mark);
  * (the tab is a label again). The kit keeps neither the pens nor `user`. */
 void BK_tabs_set_tab_icon(BKNode *tabs, int size, BKTabMarkFn draw, void *user);
 void BK_tabs_set_tab_close(BKNode *tabs, int size, BKTabMarkFn draw, void *user);
+
+/* Tree items (owned by their host ref; trees retain the refs). */
+BKTreeItem *BK_tree_item_new(const char *label, int icon);
+void BK_tree_item_free(BKTreeItem *item);
+void BK_tree_item_set_ref(BKTreeItem *item, void *ref);
+void *BK_tree_item_ref(const BKTreeItem *item);
+BKTreeItem *BK_tree_item_parent(const BKTreeItem *item); /* NULL for a root */
+void BK_tree_item_add(BKTreeItem *parent, BKTreeItem *child);
+void BK_tree_item_clear(BKTreeItem *parent); /* detach (and release) all children */
+void BK_tree_item_set(BKTreeItem *item, const char *key, double value);
+double BK_tree_item_get(const BKTreeItem *item, const char *key);
+void BK_tree_item_set_label(BKTreeItem *item, const char *label);
+const char *BK_tree_item_label(const BKTreeItem *item);
+int BK_tree_item_child_count(const BKTreeItem *item);
+BKTreeItem *BK_tree_item_child(const BKTreeItem *item, int i);
+void BK_tree_set_roots(BKNode *tree, BKTreeItem *const *roots, int n);
+BKTreeItem *BK_tree_selected(BKNode *tree);
+void BK_tree_select(BKNode *tree, BKTreeItem *item);
+int BK_tree_row_count(BKNode *tree);
+BKTreeItem *BK_tree_row(BKNode *tree, int row);
+void BK_tree_row_rect(BKNode *tree, int row, int r_rect[4]);
 
 /* Menus. A spec array describes items; nested submenus via `sub`. */
 typedef struct BKMenuSpec {
@@ -898,6 +898,10 @@ void BK_set_animations(int enabled); /* also animated images (off: reduced motio
 BKContext *BK_context_new(BKNode *root);
 void BK_context_free(BKContext *ctx);
 void BK_context_set_host(BKContext *ctx, const BKHost *host);
+/* The host object this context was given (BKHost.data), or NULL after the host
+ * detached. A host that draws its own widgets into the kit finds its own
+ * object back this way: the kit calls back with no other handle. */
+void *BK_context_host_data(BKContext *ctx);
 void BK_context_set_header(BKContext *ctx, BKNode *header); /* fixed top bar */
 BKNode *BK_context_root(BKContext *ctx);
 

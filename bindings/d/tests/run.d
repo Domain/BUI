@@ -408,9 +408,85 @@ private void testTabs() {
     }
     check(threw, "a throwing mark is rethrown after the frame finishes");
 
+    // The close box is a square: a press below it, in the same column, is not
+    // a close.
+    strip.setTabIcon(null);
+    float closeBoxY;
+    strip.setTabClose((TabMark at) {
+        closeBoxY = at.y;
+    }, 16);
+    context.render(raster, true);
+    closed = -1;
+    context.press(cast(int) (tabBoxAlone[0] + 8), cast(int) (closeBoxY + 40), 0);
+    check(closed == -1, "a press below the close box does not close");
+
+    // The mark's sink belongs to the node, not to a handler's lifetime: a
+    // handler registered under a different epoch replaces the entry's
+    // handlers, and it must not drop the sink - or the kit would call into a
+    // released sink. The probe runs on its own thread: a dead stack slot on
+    // this one would keep the sink alive by itself, and the test would pass
+    // with the bug it is meant to catch.
+    int afterOn, released;
+    released = 0;
+    tabEpochProbe(&afterOn, &released);
+    GC.collect();
+    check(released == 0, "a handler under another epoch does not release a tab mark");
+    freeTabProbe();
+
     raster.free();
     context.free();
     root.free();
+}
+
+/// A probe for a mark's sink: its destructor reports that the handler which
+/// owned it was released, so the caller can see a lost sink.
+private final class TabMarkFlag {
+    int* released;
+    int ticks;
+    this(int* released) {
+        this.released = released;
+    }
+    ~this() {
+        ++*released;
+    }
+}
+
+/// A tab mark handler that owns a flag nothing else reaches: the flag is
+/// released only when the handler is, so the collector reports a lost sink.
+private TabMarkHandler captureTabMarkFlag(int* calls, int* released) {
+    auto flag = new TabMarkFlag(released);
+    return (TabMark at) {
+        ++*calls;
+        flag.ticks = flag.ticks;
+    };
+}
+
+/// A host that outlives the probe thread, so the tabs' owner keeps the mark's
+/// sink: in the fixed binding the sink stays attached to the owner, and in the
+/// broken one the handler's epoch drops it.
+private __gshared Node g_tabProbeHost;
+
+/// Register a mark and then a handler on a tabs node, and report whether the
+/// mark's sink was released. A thread gives the probe a stack the main
+/// collector no longer scans, so nothing but the owner reaches the sink.
+private void tabEpochProbe(int* calls, int* released) {
+    auto thread = new Thread({
+        auto host = new Node("frame");
+        auto tabs = new Node("tabs");
+        host.add(tabs);
+        tabs.setTabIcon(captureTabMarkFlag(calls, released));
+        tabs.on((NodeEvent e) { });
+        g_tabProbeHost = host;
+    });
+    thread.start();
+    thread.join();
+}
+
+private void freeTabProbe() {
+    if (g_tabProbeHost !is null) {
+        g_tabProbeHost.free();
+        g_tabProbeHost = null;
+    }
 }
 
 private void testMenus() {

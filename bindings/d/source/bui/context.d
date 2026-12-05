@@ -55,10 +55,6 @@ struct ImeState {
 /// What a collected context calls back: nothing (every callback NULL, which the kit checks).
 private __gshared BKHost noHost;
 
-/// A host-drawn mark runs inside BK_render, so its D callback must not throw
-/// through C. It finds its context here to store the exception for `check()`.
-private __gshared Context[BKContext*] byHandle;
-
 final class Context {
     /// The C handle, for calls into the raw `bui.kit` API.
     BKContext* handle;
@@ -86,7 +82,6 @@ final class Context {
         if (handle is null) {
             throw new BuiException("Context", "creation failed");
         }
-        byHandle[handle] = this;
         cHost.data = cast(void*) this;
         cHost.request = &requestCallback;
         cHost.set_cursor = &setCursorCallback;
@@ -103,7 +98,6 @@ final class Context {
             // the root and the host handlers may be gone already (bui.internal.collected): the
             // kit calls no D code for this context any more, and frees it at a safe point
             if (handle !is null) {
-                byHandle.remove(handle);
                 BK_context_set_host(handle, &noHost);
                 deferFree(handle, true);
                 handle = null;
@@ -125,7 +119,6 @@ final class Context {
         }
         auto h = handle;
         handle = null;
-        byHandle.remove(h);
         BK_context_free(h);
         rootNode = null;
         headerNode = null;
@@ -530,12 +523,17 @@ final class Context {
     }
 
     /// The D context behind a native one, for a host-drawn mark's callback.
+    ///
+    /// The kit hands the host's own pointer back (the one this context set),
+    /// so nothing keeps the context alive from here: the collector still
+    /// finds it collectable, and a collected context has detached its host,
+    /// so the pointer is null by then.
     package static Context contextAt(BKContext* h) {
         if (h is null) {
             return null;
         }
-        auto found = h in byHandle;
-        return found is null ? null : *found;
+        auto data = BK_context_host_data(h);
+        return data is null ? null : cast(Context) data;
     }
 
     private static extern(C) void requestCallback(void* data) {

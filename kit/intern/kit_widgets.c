@@ -1105,17 +1105,31 @@ static int tabs_tab_at(BKNode *n, int x, int y)
   return -1;
 }
 
+/* Where a mark of `size` sits in the header: below the top edge, centred in
+ * the space the header leaves. */
+static int tab_mark_y(BKNode *n, int size)
+{
+  return n->y + 2 + (tab_h(n) - 2 - size) / 2;
+}
+
 /* A press in a tab's close box: only where the host asked for one. */
 static int tabs_close_at(BKNode *n, int x, int y)
 {
   const TabMarks *m = TABS_MARKS(n);
-  if (!m || !m->close || y < n->y + 2 || y >= n->y + tab_h(n)) {
+  if (!m || !m->close) {
+    return -1;
+  }
+  /* The close box is a square: a press below it, in the same column, is not
+   * a close. */
+  const int size = m->close_w;
+  const int my = tab_mark_y(n, size);
+  if (y < my - 2 || y >= my + size + 2) {
     return -1;
   }
   for (int i = 0; i < n->items.n; i++) {
     TabBox b;
     tab_geom(n, i, &b);
-    if (b.has_close && x >= b.close_x - 2 && x < b.close_x + m->close_w + 2) {
+    if (b.has_close && x >= b.close_x - 2 && x < b.close_x + size + 2) {
       return i;
     }
   }
@@ -1185,7 +1199,7 @@ static void tab_mark(BKNode *n, const TabMarks *m, bool icon, int i, int x, bool
   mark.raster = bk_draw.r;
   mark.part = icon ? BK_TAB_MARK_ICON : BK_TAB_MARK_CLOSE;
   mark.x = (float)x;
-  mark.y = (float)(n->y + 2 + (tab_h(n) - 2 - size) / 2);
+  mark.y = (float)tab_mark_y(n, size);
   mark.w = (float)size;
   mark.h = (float)size;
   mark.active = active ? 1 : 0;
@@ -1193,7 +1207,7 @@ static void tab_mark(BKNode *n, const TabMarks *m, bool icon, int i, int x, bool
   fn(icon ? m->icon_user : m->close_user, &mark);
 }
 
-static void tabs_draw(BKNode *n)
+static void tabs_draw_strip(BKNode *n)
 {
   const int th = tab_h(n);
   const float rad = bk_widget_radius(&bk_theme.tab);
@@ -1234,8 +1248,25 @@ static void tabs_draw(BKNode *n)
       bk_text_in(&tr, n->items.v[i], ink, BK_ALIGN_CENTER, false);
     }
   }
+}
+
+/* The panel the page sits on, below the strip. */
+static void tabs_draw_panel(BKNode *n)
+{
+  const int th = tab_h(n);
+  if (n->h <= th) {
+    return; /* the header fills the node: there is no page below it */
+  }
+  const float rad = bk_widget_radius(&bk_theme.tab);
+  float c[4];
   bk_rgba(bk_theme.panel_back, c);
   bk_roundbox(n->x, n->y + th, n->w, n->h - th, rad, CNR_ALL & ~CNR_TL, c);
+}
+
+static void tabs_draw(BKNode *n)
+{
+  tabs_draw_strip(n);
+  tabs_draw_panel(n);
 }
 
 /* Like panels: paint the widget, then draw children clipped to the content
@@ -1249,8 +1280,13 @@ static void tabs_draw_tree(BKNode *n)
   if (!bk_clip_visible(&r)) {
     return;
   }
-  tabs_draw(n);
   const int th = tab_h(n);
+  /* The header can be taller than the node the layout gave it (a large mark):
+   * clip it to the node, so it does not paint over the page below. */
+  bk_clip_push(n->x, n->y, n->w, BK_MIN(th, n->h));
+  tabs_draw_strip(n);
+  bk_clip_pop();
+  tabs_draw_panel(n);
   bk_clip_push(n->x, n->y + th, n->w, BK_MAX(0, n->h - th));
   for (int i = 0; i < n->nkids; i++) {
     bk_draw_tree(n->kids[i]);
