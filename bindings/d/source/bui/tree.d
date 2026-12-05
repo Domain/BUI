@@ -9,11 +9,14 @@
  */
 module bui.tree;
 
+import bui.context : Context;
 import bui.errors : BuiException;
+import bui.gpu : BuiRaster;
 import bui.internal.refs : ensureRefHooks, refCount;
 import bui.internal.util : cslice, cstr;
 import bui.kit;
 import bui.node : Node;
+import bui.raster : Raster;
 import std.conv : to;
 
 /// One row of a tree view.
@@ -213,6 +216,94 @@ int[4] rowRect(Node tree, int row) {
     int[4] rect;
     BK_tree_row_rect(handle(tree, "rowRect"), row, rect.ptr);
     return rect;
+}
+
+/// Which of a row's two marks a `RowIconHandler` is drawing.
+enum RowIconPart {
+    disclosure = 0, /// the expander, on rows that have children
+    item = 1, /// the item's own icon
+}
+
+/// One mark of one row, given to a `RowIconHandler` as it is drawn.
+struct RowIcon {
+    TreeItem item; /// the row
+    int part; /// `RowIconPart`
+    int icon; /// the id (`BK_icon_id`) the kit would have drawn
+    float cx; /// the mark's centre, in the tree's pixels
+    float cy;
+    float size; /// the square the mark fits in
+    ubyte[4] color; /// the row's ink, straight alpha
+    bool selected; /// the row is the tree's selected one
+    Raster raster; /// draw here; valid only during the call
+}
+
+/// The host's pen for a tree's row marks.
+alias RowIconHandler = void delegate(RowIcon mark);
+
+private final class RowIconSink {
+    RowIconHandler draw;
+    Raster raster;
+    BKNode* node;
+
+    private static extern(C) void callback(void* data, const(BKRowIcon)* mark) {
+        auto self = cast(RowIconSink) data;
+        if (self is null || self.draw is null) {
+            return;
+        }
+        if (self.raster is null) {
+            self.raster = new Raster(cast(BuiRaster*) mark.raster, false);
+        }
+        else {
+            // The frame's target is mutable; only the description is const.
+            self.raster.handle = cast(BuiRaster*) mark.raster;
+        }
+        RowIcon at;
+        at.item = wrapTreeItem(cast(BKTreeItem*) mark.item);
+        at.part = mark.part;
+        at.icon = mark.icon;
+        at.cx = mark.cx;
+        at.cy = mark.cy;
+        at.size = mark.size;
+        foreach (i, channel; mark.color) {
+            at.color[i] = channel;
+        }
+        at.selected = mark.selected != 0;
+        at.raster = self.raster;
+        try {
+            self.draw(at);
+        }
+        catch (Throwable e) {
+            // Never unwind through the kit's frame: check() rethrows for the host.
+            if (auto ctx = Context.contextAt(BK_node_context(self.node))) {
+                ctx.store(e);
+            }
+        }
+    }
+}
+
+/// Draw the marks of `tree`'s rows with `draw`; null hands them back to the
+/// kit's own icons.
+///
+/// The kit still lays the rows out and still writes the labels - only the two
+/// marks differ - so a handler may draw whatever it likes, but must not throw:
+/// it runs inside the kit's frame.
+void setRowIcon(Node tree, RowIconHandler draw) {
+    auto h = handle(tree, "setRowIcon");
+    auto sink = cast(RowIconSink) tree.attachedObject();
+    if (draw is null) {
+        BK_tree_set_row_icon(h, null, null);
+        tree.attachObject(null);
+        return;
+    }
+    // One sink per tree, on the node's owner: re-registering replaces the old
+    // handler instead of keeping every one ever installed alive.
+    if (sink is null) {
+        sink = new RowIconSink();
+        sink.node = h;
+    }
+    sink.draw = draw;
+    BK_tree_set_row_icon(h, &RowIconSink.callback, cast(void*) sink);
+    tree.attachObject(sink);
 }
 
 private BKNode* handle(Node tree, string operation) {

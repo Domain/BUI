@@ -208,6 +208,11 @@ private void testTextarea() {
     check(textarea.str("value") == "aello", "textarea delete");
 
     setSpans(textarea, [TextSpan.foreground(0, 2, [1, 0, 0, 1])]);
+    // Clearing a textarea is spelled two ways that predate `setSpans` being
+    // generic: `[]` deduces `void`, and a bare `null` cannot deduce anything.
+    // Both have to keep compiling, so both are called here.
+    setSpans(textarea, []);
+    setSpans(textarea, null);
     see(textarea, 0);
 
     textarea.free();
@@ -283,6 +288,204 @@ private void testTree() {
     check(rowCount(tree) == 0, "empty tree");
 
     tree.free();
+
+    // A host's pen for a row's two marks: the kit keeps the layout and says
+    // which mark, where, in what ink, and whether the row is the selected one.
+    auto frame = new Node("frame");
+    auto rowTree = new Node("tree");
+    rowTree.pack("fill", 1);
+    frame.add(rowTree);
+    auto folder = new TreeItem("Folder", iconId("FILE_FOLDER"));
+    auto file = new TreeItem("File", iconId("FILE_BLANK"));
+    folder.add(file);
+    setRoots(rowTree, [folder]);
+    select(rowTree, file);
+
+    auto context = new Context(frame);
+    auto raster = new Raster(240, 160);
+    int disclosures, items, wrongIcon, wrongPart, selectedMarks;
+    float markSize, markCx, markCy;
+    bool sawRaster;
+    RowIcon last;
+    rowTree.setRowIcon((RowIcon at) {
+        if (at.part == RowIconPart.disclosure) {
+            ++disclosures;
+        }
+        else if (at.part == RowIconPart.item) {
+            ++items;
+            if (at.icon != iconId("FILE_FOLDER") && at.icon != iconId("FILE_BLANK")) {
+                ++wrongIcon;
+            }
+        }
+        else {
+            ++wrongPart;
+        }
+        if (at.selected) {
+            ++selectedMarks;
+        }
+        sawRaster = at.raster !is null;
+        markSize = at.size;
+        markCx = at.cx;
+        markCy = at.cy;
+        last = at;
+    });
+    context.render(raster, true);
+
+    check(disclosures == 1, "one disclosure, on the row that has children");
+    check(items == 2, "one item mark per visible row");
+    check(wrongIcon == 0, "each mark reports the icon id the kit would have drawn");
+    check(wrongPart == 0, "a mark is a disclosure or an item");
+    check(selectedMarks == 1, "only the selected row's item says so");
+    check(sawRaster && markSize > 0 && markCx > 0 && markCy > 0, "a mark comes with a raster and a place");
+    check(last.item is file, "the last mark belongs to the last row");
+
+    // Null goes back to the kit's own icons.
+    items = 0;
+    disclosures = 0;
+    rowTree.setRowIcon(null);
+    context.render(raster, true);
+    check(items == 0 && disclosures == 0, "clearing the pen gives the icons back");
+
+    // The tree's three metrics: a row's height, how far one level steps in, and
+    // the hierarchy lines. They are the layout's, not the painter's, so what
+    // moves is what the kit reports and where it puts the marks.
+    const int unitH = unit();
+    check(rowRect(rowTree, 0)[3] == unitH, "a row is one widget unit tall by default");
+    check(rowRect(rowTree, 1)[1] - rowRect(rowTree, 0)[1] == unitH, "rows are one unit apart");
+
+    rowTree.set("row_h", 24);
+    context.render(raster, true);
+    check(rowRect(rowTree, 0)[3] == 24, "row_h sets the row height");
+    check(rowRect(rowTree, 1)[1] - rowRect(rowTree, 0)[1] == 24, "row_h sets the row pitch");
+    check(rowTree.num("row_h") == 24, "row_h reads back");
+
+    // The indent is what the child's icon sits past the parent's.
+    float fileCx;
+    rowTree.setRowIcon((RowIcon at) {
+        if (at.part == RowIconPart.item && at.item is file) {
+            fileCx = at.cx;
+        }
+    });
+    const int ind0 = cast(int) rowTree.num("indent");
+    context.render(raster, true);
+    const float cxBefore = fileCx;
+    rowTree.set("indent", ind0 + 12);
+    context.render(raster, true);
+    // A child's mark sits two steps past the root's: its own level, then the
+    // column the label starts in.
+    check(cast(int) (fileCx - cxBefore) == 2 * 12, "indent steps the row's marks with the label");
+
+    // The guides are pixels: with them on, one column of the child's row
+    // carries the line; with them off the same frame is the row alone.
+    rowTree.set("indent", 18);
+    rowTree.set("guides", 1);
+    auto guided = new Raster(240, 160);
+    context.render(guided, true);
+    rowTree.set("guides", 0);
+    context.render(raster, true);
+
+    const int[4] childRow = rowRect(rowTree, 1);
+    int guidePixels, minX = 9999, maxX = -1;
+    foreach (i, px; raster.pixels()) {
+        if (px != guided.pixels()[i]) {
+            ++guidePixels;
+            const int gx = cast(int) (i % raster.width());
+            if (gx < minX) minX = gx;
+            if (gx > maxX) maxX = gx;
+        }
+    }
+    check(guidePixels == childRow[3], "guides draw one line, the height of the row");
+    check(minX == childRow[0] + 9 && maxX == minX, "the line stands half a step in");
+    check(rowTree.num("guides") == 0, "guides reads back");
+
+    // A dimension the window could never show is clamped, and zero resets.
+    rowTree.set("row_h", 1e9);
+    check(rowTree.num("row_h") > 0 && rowTree.num("row_h") <= 65536,
+          "an oversized row height is clamped");
+    rowTree.set("row_h", 0);
+    check(rowTree.num("row_h") == unitH, "a nonpositive row height resets");
+
+    // A NaN is not a number: it resets the metric instead of becoming one.
+    rowTree.set("row_h", double.nan);
+    check(rowTree.num("row_h") == unitH, "a NaN row height resets");
+    rowTree.set("indent", double.nan);
+    check(rowTree.num("indent") > 0, "a NaN indent resets");
+
+    // Re-registering replaces the handler; it never leaves the old one running.
+    int oldCalls, newCalls;
+    rowTree.setRowIcon((RowIcon at) { ++oldCalls; });
+    rowTree.setRowIcon((RowIcon at) { ++newCalls; });
+    context.render(raster, true);
+    check(oldCalls == 0 && newCalls > 0, "a new mark replaces the old handler");
+
+    // The mark's sink belongs to the node, not to a handler's lifetime: a
+    // handler registered under a different epoch replaces the entry's
+    // handlers, and it must not drop the sink - or the kit would draw into a
+    // released sink. The probe runs on its own thread: a dead stack slot on
+    // this one would keep the sink alive by itself, and the test would pass
+    // with the bug it is meant to catch.
+    markProbeCalls = 0;
+    markProbeReleased = 0;
+    markEpochProbe(&markProbeCalls, &markProbeReleased);
+    GC.collect();
+    check(markProbeCalls == 0, "the probe tree has no rows of its own");
+    check(markProbeReleased == 0, "a handler under another epoch does not release a mark");
+    freeMarkProbe();
+
+    // The sink lives in the owning ancestor's store, so when the collector
+    // takes that ancestor it must also take the native callbacks: a surviving
+    // tree must not draw into the released sink.
+    int staleMarkCalls;
+    auto markSurvivor = collectedMarkProbe(&staleMarkCalls);
+    GC.collect();
+    new Node("frame").free(); // frees what the collection queued
+    auto markContext = new Context(markSurvivor);
+    auto markRaster = new Raster(160, 120);
+    markContext.render(markRaster, true);
+    check(staleMarkCalls == 0, "a collected owner clears its surviving tree's marks");
+    markRaster.free();
+    markContext.free();
+    markSurvivor.free();
+
+    // In multi-select mode the painted rows are the marked ones, and the host's
+    // mark has to agree with them rather than with the active item.
+    folder.marked(true);
+    file.marked(false);
+    rowTree.set("selmode", 1);
+    bool folderSelected, fileSelected;
+    rowTree.setRowIcon((RowIcon at) {
+        if (at.part == RowIconPart.item && at.item is folder) {
+            folderSelected = at.selected;
+        }
+        if (at.part == RowIconPart.item && at.item is file) {
+            fileSelected = at.selected;
+        }
+    });
+    context.render(raster, true);
+    check(folderSelected && !fileSelected, "a mark reports multi-select state");
+    rowTree.set("selmode", 0);
+
+    // An icon with no label is centred by the kit, and by a host drawing the
+    // same mark through the callback.
+    auto named = new TreeItem("name", iconId("FILE_BLANK"));
+    auto blank = new TreeItem("", iconId("FILE_BLANK"));
+    float namedCx, blankCx;
+    rowTree.setRowIcon((RowIcon at) {
+        if (at.part == RowIconPart.item) {
+            blankCx = at.cx;
+        }
+    });
+    setRoots(rowTree, [named]);
+    context.render(raster, true);
+    namedCx = blankCx;
+    setRoots(rowTree, [blank]);
+    context.render(raster, true);
+    check(blankCx > namedCx + unit(), "an icon-only row centres its mark");
+
+    guided.free();
+    raster.free();
+    context.free();
+    frame.free();
 }
 
 private __gshared float[4] tabBoxAlone, tabBoxWithIcon, tabIconBox;
@@ -436,14 +639,15 @@ private void testTabs() {
     // The sink lives in the owning ancestor's store, so when the collector
     // takes that ancestor it must also take the native callbacks: a surviving
     // tabs node must not draw into the released sink.
-    int staleTabCalls;
-    auto tabSurvivor = collectedTabMarkProbe(&staleTabCalls);
+    int staleTabIconCalls, staleTabCloseCalls;
+    auto tabSurvivor = collectedTabMarkProbe(&staleTabIconCalls, &staleTabCloseCalls);
     GC.collect();
     new Node("frame").free(); // frees what the collection queued
     auto tabContext = new Context(tabSurvivor);
     auto tabRaster = new Raster(200, 120);
     tabContext.render(tabRaster, true);
-    check(staleTabCalls == 0, "a collected owner clears its surviving tabs marks");
+    check(staleTabIconCalls == 0, "a collected owner clears its surviving tabs icon");
+    check(staleTabCloseCalls == 0, "a collected owner clears its surviving tabs close box");
     tabRaster.free();
     tabContext.free();
     tabSurvivor.free();
@@ -462,15 +666,13 @@ private void testTabs() {
     check(BK_node_add(rawParent.handle, rawTabs.handle, -1) == 1, "raw tabs add");
     rawParent.free();
     GC.collect();
-    auto rawHost = new Node("frame");
-    rawHost.add(rawTabs);
-    auto rawContext = new Context(rawHost);
+    auto rawContext = new Context(rawTabs);
     auto rawRaster = new Raster(200, 120);
     rawContext.render(rawRaster, true);
     check(rawTabCalls > 0, "a survivor's own tab mark sink survives the parent's free");
     rawRaster.free();
     rawContext.free();
-    rawHost.free();
+    rawTabs.free();
 
     // A mark inside a popup is cleared when the popup closes: its sink lives in
     // the owner's store, while the kit detaches and keeps the host-owned tabs.
@@ -564,7 +766,7 @@ private void freeTabProbe() {
 /// reachable only through the tabs' native parent, so the next collection
 /// takes it; a thread gives the probe a stack the main collector no longer
 /// scans, so no D reference keeps the frame alive.
-private Node collectedTabMarkProbe(int* calls) {
+private Node collectedTabMarkProbe(int* iconCalls, int* closeCalls) {
     Node tabs;
     auto thread = new Thread({
         auto host = new Node("frame");
@@ -575,7 +777,8 @@ private Node collectedTabMarkProbe(int* calls) {
         t.add(page);
         t.setStrs("items", ["one"]);
         t.set("current", 0);
-        t.setTabIcon((TabMark at) { ++*calls; }, 16);
+        t.setTabIcon((TabMark at) { ++*iconCalls; }, 16);
+        t.setTabClose((TabMark at) { ++*closeCalls; }, 16);
         tabs = t;
     });
     thread.start();
@@ -1815,4 +2018,80 @@ void testScreen() {
     areaContext.render(new Raster(600, 400), true);
     check(side.rect[2] == 200, "the sidebar is 200 px");
     writeln("screen: ok");
+}
+
+/// A probe for a mark's sink: its destructor reports that the handler which
+/// owned it was released, so the caller can see a lost sink.
+private final class MarkFlag {
+    int* released;
+    int ticks;
+    this(int* released) {
+        this.released = released;
+    }
+    ~this() {
+        ++*released;
+    }
+}
+
+/// A mark handler that owns a flag nothing else reaches: the flag is
+/// released only when the handler is, so the collector reports a lost sink.
+private RowIconHandler captureMarkFlag(int* calls, int* released) {
+    auto flag = new MarkFlag(released);
+    return (RowIcon at) {
+        ++*calls;
+        flag.ticks = flag.ticks; /* keep the flag alive in the closure */
+    };
+}
+
+/// A host that outlives the probe thread, so the tree's owner keeps the
+/// mark's sink: in the fixed binding the sink stays attached to the owner,
+/// and in the broken one the handler's epoch drops it.
+private __gshared Node g_markProbeHost;
+
+/// The probe's counters outlive the probe: the sink may be finalized after the
+/// call returns, and a stack slot would be gone by then.
+private __gshared int markProbeCalls, markProbeReleased;
+
+/// Register a mark and then a handler on a tree, and report whether the
+/// mark's sink was released. A thread gives the probe a stack the main
+/// collector no longer scans, so nothing but the owner reaches the sink.
+private void markEpochProbe(int* calls, int* released) {
+    auto thread = new Thread({
+        auto host = new Node("frame");
+        auto tree = new Node("tree");
+        host.add(tree);
+        tree.setRowIcon(captureMarkFlag(calls, released));
+        tree.on((NodeEvent e) { });
+        g_markProbeHost = host;
+    });
+    thread.start();
+    thread.join();
+}
+
+private void freeMarkProbe() {
+    if (g_markProbeHost !is null) {
+        g_markProbeHost.free();
+        g_markProbeHost = null;
+    }
+}
+
+/// Build a frame around a marked tree and return the tree. The frame is
+/// reachable only through the tree's native parent, so the next collection
+/// takes it; a thread gives the probe a stack the main collector no longer
+/// scans, so no D reference keeps the frame alive.
+private Node collectedMarkProbe(int* calls) {
+    Node tree;
+    auto thread = new Thread({
+        auto host = new Node("frame");
+        auto t = new Node("tree");
+        host.add(t);
+        auto folder = new TreeItem("src");
+        folder.add(new TreeItem("main.d"));
+        setRoots(t, [folder]);
+        t.setRowIcon((RowIcon at) { ++*calls; });
+        tree = t;
+    });
+    thread.start();
+    thread.join();
+    return tree;
 }

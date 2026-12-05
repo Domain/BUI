@@ -6,6 +6,7 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +32,7 @@ typedef struct RowOps {
   bool (*rename)(BKNode *n, int row, const char *text); /* false: no target */
   void (*rename_end)(BKNode *n);
   int (*press_row)(BKNode *n, int row, BKEvent *e); /* 1 = consumed (arrows, toggles) */
+  int (*row_h)(BKNode *n); /* 0: the widget unit (a tree's "row_h") */
   void (*draw_row)(BKNode *n, int row, const BKRect *r, const uchar color[4]);
   /* multi-selection (selmode != 0) */
   bool (*marked)(BKNode *n, int row);
@@ -45,6 +47,17 @@ static int rv_pad(void)
   return bk_iround(0.15f * u());
 }
 
+/* A row is one widget unit tall (widget_list_itembut), unless the view says
+ * otherwise: a tree of file names at 13px wants a little more air than the
+ * kit's 21. Everything that walks rows goes through here - visibility, the
+ * row under a pointer, the height of the hit rect, what a reader is told -
+ * so one number moves the whole list together. */
+static int rv_row_h(const BKNode *n)
+{
+  const int h = row_ops(n)->row_h ? row_ops(n)->row_h((BKNode *)n) : 0;
+  return h > 0 ? h : u();
+}
+
 static int rv_header_h(const BKNode *n)
 {
   return n->shortcuts.n ? u() : 0; /* column headers ("headers" property) */
@@ -57,7 +70,7 @@ static int rv_top(const BKNode *n)
 
 static int rv_visible(const BKNode *n)
 {
-  return BK_MAX(1, (n->h - rv_pad() - rv_top(n)) / u());
+  return BK_MAX(1, (n->h - rv_pad() - rv_top(n)) / rv_row_h(n));
 }
 
 static int rv_max_scroll(BKNode *n)
@@ -70,13 +83,13 @@ static int rv_row_at(BKNode *n, int y)
   if (y < n->y + rv_top(n)) {
     return -1;
   }
-  const int i = (y - n->y - rv_top(n)) / u() + n->scroll;
+  const int i = (y - n->y - rv_top(n)) / rv_row_h(n) + n->scroll;
   return (i >= 0 && i < row_ops(n)->count(n)) ? i : -1;
 }
 
 static int rv_row_y(const BKNode *n, int row)
 {
-  return n->y + rv_top(n) + (row - n->scroll) * u();
+  return n->y + rv_top(n) + (row - n->scroll) * rv_row_h(n);
 }
 
 static int rv_bar_w(BKNode *n)
@@ -120,8 +133,11 @@ static void rv_scroll_into_view(BKNode *n)
 
 static void rv_measure(BKNode *n, int *rw, int *rh)
 {
+  /* Row heights are bounded, but the requested row count is not ours to pick:
+   * add in 64 bits and saturate rather than wrap a layout dimension. */
+  const long long total = (long long)n->rows * rv_row_h(n) + 2 * rv_pad() + rv_header_h(n);
   *rw = 8 * u();
-  *rh = n->rows * u() + 2 * rv_pad() + rv_header_h(n);
+  *rh = total > INT_MAX ? INT_MAX : (int)total;
 }
 
 /* Column x positions for multi-column views: column 0 gets the larger share. */
@@ -349,7 +365,7 @@ static void rv_draw(BKNode *n)
   }
   BKRect br = r;
   bk_widget_box(&box, &br, n->corners, NULL);
-  const int p = rv_pad(), rh = u(), sb = rv_bar_w(n), count = ops->count(n);
+  const int p = rv_pad(), rh = rv_row_h(n), sb = rv_bar_w(n), count = ops->count(n);
   n->scroll = BK_CLAMP(n->scroll, 0, rv_max_scroll(n));
   const int sel = ops->selected(n);
   bk_clip_push(n->x + 1, n->y + 1, n->w - 2, n->h - 2);
@@ -410,7 +426,7 @@ static bool rv_a11y_item(BKNode *n, int i, BKA11yNode *r)
   r->x = (float)n->x;
   r->y = (float)rv_row_y(n, row);
   r->w = (float)(n->w - rv_bar_w(n));
-  r->h = (float)u();
+  r->h = (float)rv_row_h(n);
   return true;
 }
 
@@ -579,6 +595,11 @@ typedef struct TreeData {
   BKTreeItem *rename_item; /* stable target while an edit is open */
   int columns[8]; /* toggle columns: icon pairs (off, on) */
   int ncolumns;
+  BKRowIconFn row_icon; /* the host's pen for a row's two marks, NULL: the kit's icons */
+  void *row_icon_user;
+  int row_h;  /* 0: the widget unit */
+  int indent; /* 0: Blender's 0.7 units */
+  bool guides; /* the hierarchy lines under expanded parents */
   /* flattened rows, rebuilt on demand */
   BKTreeItem **rows;
   int *depth;
@@ -793,6 +814,7 @@ static void tree_flatten(BKNode *n)
 static void tree_init(BKNode *n)
 {
   n->ext = calloc(1, sizeof(TreeData));
+  TREE(n)->guides = true;
   n->rows = 8;
 }
 
@@ -966,9 +988,15 @@ static bool tree_rename(BKNode *n, int row, const char *text)
   return false; /* the item left this tree during the edit */
 }
 
-static int tree_indent(void)
+static int tree_row_h(BKNode *n)
 {
-  return bk_iround(0.7f * u()); /* tree_view.cc: indent 0.7 units */
+  return TREE(n)->row_h;
+}
+
+static int tree_indent(BKNode *n)
+{
+  const int ind = TREE(n)->indent;
+  return ind > 0 ? ind : bk_iround(0.7f * u()); /* tree_view.cc: indent 0.7 units */
 }
 
 static int tree_col_x(BKNode *n, int k)
@@ -1012,7 +1040,7 @@ static int tree_press_row(BKNode *n, int row, BKEvent *e)
 {
   TreeData *t = TREE(n);
   BKTreeItem *it = t->rows[row];
-  const int ind = tree_indent();
+  const int ind = tree_indent(n);
   const int ax = n->x + rv_pad() + t->depth[row] * ind;
   if (it->nkids && e->x >= ax && e->x < ax + ind) {
     tree_open(n, it, !it->expanded, EV_SHIFT(e)); /* Shift: recursively */
@@ -1032,28 +1060,74 @@ static int tree_press_row(BKNode *n, int row, BKEvent *e)
   return 0;
 }
 
+/* One of a row's two marks: through the host's pen when the tree has one, else
+ * from the kit's icon set. */
+static void tree_row_mark(BKNode *n, BKTreeItem *it, int part, int icon, float cx, float cy,
+                          const uchar color[4], float alpha)
+{
+  TreeData *t = TREE(n);
+  if (!icon) {
+    return;
+  }
+  if (!t->row_icon) {
+    bk_icon(icon, cx, cy, color, alpha, 0);
+    return;
+  }
+  BKRowIcon mark;
+  mark.item = it;
+  mark.raster = bk_draw.r;
+  mark.part = part;
+  mark.icon = icon;
+  mark.cx = cx;
+  mark.cy = cy;
+  mark.size = (float)bk_icon_size();
+  memcpy(mark.color, color, 4);
+  /* bk_icon applies `alpha` to the ink it is given; the host's pen gets the
+   * same effective color, or the disclosure would draw at full strength. */
+  mark.color[3] = (uchar)lroundf(mark.color[3] * alpha);
+  /* The row painter highlights marked rows in multi-select mode, so the mark
+   * must call the same row selected or the host's icon disagrees with it. */
+  mark.selected = n->selmode ? (it->marked != 0) : (it == t->selected);
+  t->row_icon(t->row_icon_user, &mark);
+}
+
 static void tree_draw_row(BKNode *n, int row, const BKRect *r, const uchar color[4])
 {
   TreeData *t = TREE(n);
   BKTreeItem *it = t->rows[row];
-  const int depth = t->depth[row], ind = tree_indent();
-  float line[4];
-  bk_rgba_alpha(bk_theme.text, 0.2f, line); /* tree_view.cc: TH_TEXT at alpha 0.2 */
-  for (int d = 0; d < depth; d++) { /* hierarchy lines under expanded parents */
-    bk_fill_f(r->xmin + d * ind + ind * 0.5f, r->ymin, 1, bk_rh(r), line);
+  const int depth = t->depth[row], ind = tree_indent(n);
+  if (t->guides) {
+    float line[4];
+    bk_rgba_alpha(bk_theme.text, 0.2f, line); /* tree_view.cc: TH_TEXT at alpha 0.2 */
+    for (int d = 0; d < depth; d++) { /* hierarchy lines under expanded parents */
+      bk_fill_f(r->xmin + d * ind + ind * 0.5f, r->ymin, 1, bk_rh(r), line);
+    }
   }
   const int ax = r->xmin + depth * ind;
   if (it->nkids) {
-    /* the disclosure triangle icons, as Blender's tree views draw them */
-    bk_icon(bk_icons_lookup(it->expanded ? "DISCLOSURE_TRI_DOWN" : "DISCLOSURE_TRI_RIGHT"),
-            ax + ind * 0.5f, r->ymin + bk_rh(r) * 0.5f, color, 0.8f, 0);
+    /* the disclosure, which Blender draws as a triangle */
+    tree_row_mark(n, it, BK_ROW_ICON_DISCLOSURE,
+                  bk_icons_lookup(it->expanded ? "DISCLOSURE_TRI_DOWN" : "DISCLOSURE_TRI_RIGHT"),
+                  ax + ind * 0.5f, r->ymin + bk_rh(r) * 0.5f, color, 0.8f);
   }
   const int right = t->ncolumns ? tree_col_x(n, 0) : r->xmax;
   int xs[17];
   const int ncols = BK_MIN(16, BK_MAX(n->shortcuts.n, it->values.n + 1));
   rv_columns(n, ncols, r->xmin, right - r->xmin, xs);
   BKRect lr = {t->flat ? r->xmin : ax + ind - bk_pad() / 2, r->ymin, xs[1], r->ymax};
-  bk_text_icon(&lr, it->label, it->icon, color, BK_ALIGN_LEFT, NODE_ENABLED(n));
+  if (t->row_icon) {
+    /* The kit's metrics, the host's mark: the label keeps its place. */
+    BKRect tr = lr;
+    if (it->icon) {
+      tree_row_mark(n, it, BK_ROW_ICON_ITEM, it->icon, bk_text_icon_cx(&lr, it->label),
+                    lr.ymin + bk_rh(&lr) * 0.5f, color, 1.0f);
+      tr.xmin = bk_text_label_x(&lr);
+    }
+    bk_text_in(&tr, it->label, color, BK_ALIGN_LEFT, false);
+  }
+  else {
+    bk_text_icon(&lr, it->label, it->icon, color, BK_ALIGN_LEFT, NODE_ENABLED(n));
+  }
   for (int k = 1; k < ncols && k - 1 < it->values.n; k++) {
     BKRect cr = bk_rect(xs[k], r->ymin, xs[k + 1] - xs[k], bk_rh(r));
     bk_text_in(&cr, it->values.v[k - 1], color, BK_ALIGN_LEFT, false);
@@ -1108,6 +1182,7 @@ static const RowOps g_tree_ops = {
   .rename = tree_rename,
   .rename_end = tree_rename_end,
   .press_row = tree_press_row,
+  .row_h = tree_row_h,
   .draw_row = tree_draw_row,
   .marked = tree_marked,
   .mark = tree_mark,
@@ -1206,6 +1281,78 @@ static int tree_context(BKNode *n, BKMenuSpec *items, int max)
   return 4;
 }
 
+/* The tree's own metrics: how tall a row is, how far one level steps in, and
+ * whether the hierarchy lines are drawn under expanded parents. Blender derives
+ * all three from the widget unit; a host that draws its own chrome (a 24px row,
+ * an 18px step, no guides - what a file explorer's rows look like) says so here
+ * and the kit keeps doing the layout, the scrolling and the hit tests. */
+/* A row or indent this large is already beyond any window; a 16-bit limit
+ * keeps the view's row arithmetic inside an int however large the request. */
+#define BK_TREE_MAX_METRIC (1 << 16)
+
+/* A metric the host set: positive values are taken (clamped to what the view
+ * can lay out), anything else restores the default. A NaN fails every
+ * comparison, so it lands in the reset branch too - casting one to an int is
+ * undefined behaviour. */
+static int tree_metric(double v)
+{
+  if (!(v > 0.0)) {
+    return 0;
+  }
+  if (v > (double)BK_TREE_MAX_METRIC) {
+    return BK_TREE_MAX_METRIC;
+  }
+  return (int)v;
+}
+
+static int tree_set_num(BKNode *n, const char *key, double v)
+{
+  TreeData *t = TREE(n);
+  if (strcmp(key, "row_h") == 0) {
+    const int h = tree_metric(v);
+    if (h != t->row_h) {
+      t->row_h = h;
+      bk_relayout(n);
+      bk_invalidate(n);
+    }
+    return 1;
+  }
+  if (strcmp(key, "indent") == 0) {
+    const int ind = tree_metric(v);
+    if (ind != t->indent) {
+      t->indent = ind;
+      bk_invalidate(n);
+    }
+    return 1;
+  }
+  if (strcmp(key, "guides") == 0) {
+    const bool on = v != 0;
+    if (on != t->guides) {
+      t->guides = on;
+      bk_invalidate(n);
+    }
+    return 1;
+  }
+  return 0;
+}
+
+static int tree_get_num(BKNode *n, const char *key, double *r_v)
+{
+  if (strcmp(key, "row_h") == 0) {
+    *r_v = rv_row_h(n);
+    return 1;
+  }
+  if (strcmp(key, "indent") == 0) {
+    *r_v = tree_indent(n);
+    return 1;
+  }
+  if (strcmp(key, "guides") == 0) {
+    *r_v = TREE(n)->guides ? 1 : 0;
+    return 1;
+  }
+  return 0;
+}
+
 static int tree_to_text(BKNode *n, char *buf, int size)
 {
   snprintf(buf, (size_t)size, "%s", TREE(n)->selected ? TREE(n)->selected->label : "");
@@ -1225,7 +1372,9 @@ const BKClass bk_cls_tree = {.name = "tree", .a11y_role = BK_ROLE_TREE,
                              .key = tree_key,
                              .context_items = tree_context,
                              .to_text = tree_to_text,
-                             .reset = tree_reset};
+                             .reset = tree_reset,
+                             .set_num = tree_set_num,
+                             .get_num = tree_get_num};
 
 BKTreeItem *BK_tree_selected(BKNode *n)
 {
@@ -1254,7 +1403,24 @@ void BK_tree_row_rect(BKNode *n, int row, int r[4])
   r[0] = n->x + rv_pad();
   r[1] = rv_row_y(n, row);
   r[2] = n->w - 2 * rv_pad() - rv_bar_w(n);
-  r[3] = u();
+  r[3] = rv_row_h(n);
+}
+
+void BK_tree_set_row_icon(BKNode *n, BKRowIconFn draw, void *user)
+{
+  TreeData *t = TREE(n);
+  t->row_icon = draw;
+  t->row_icon_user = user;
+  bk_invalidate(n);
+}
+
+void bk_tree_clear_marks(BKNode *n)
+{
+  if (n->cls == &bk_cls_tree) {
+    TreeData *t = TREE(n);
+    t->row_icon = NULL;
+    t->row_icon_user = NULL;
+  }
 }
 
 /* Toggle columns are configured through the "icons" strings property:

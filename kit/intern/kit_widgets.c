@@ -973,11 +973,8 @@ static void tabs_free(BKNode *n)
   n->ext = NULL;
 }
 
-void BK_node_clear_marks(BKNode *n)
+void bk_tabs_clear_marks(BKNode *n)
 {
-  if (!n) {
-    return;
-  }
   if (n->cls == &bk_cls_tabs) {
     TabMarks *m = TABS_MARKS(n);
     if (m) {
@@ -988,9 +985,6 @@ void BK_node_clear_marks(BKNode *n)
       m->close_user = NULL;
       m->close_w = 0;
     }
-  }
-  for (int i = 0; i < n->nkids; i++) {
-    BK_node_clear_marks(n->kids[i]);
   }
 }
 

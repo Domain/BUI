@@ -377,8 +377,11 @@ final class Node {
         BK_node_set_ref(h, null);
         BK_custom_set(h, null, null); /* a custom node's handlers are D objects; 0 for other nodes */
         // A D-owned descendant survives BK_node_free, but a host-drawn mark's
-        // sink belongs to this wrapper's store and becomes unreachable with
-        // it. Clear the native callbacks now, without touching that store.
+        // sink belongs to the topmost wrapper's store - this one - and becomes
+        // unreachable with it. Clear the native callbacks now, without touching
+        // that store: a survivor with its own store would keep its marks, but
+        // the kit cannot tell whose sink a callback points at, and a live
+        // callback into a released sink would be fatal.
         BK_node_clear_marks(h);
         deferFree(h, false);
     }

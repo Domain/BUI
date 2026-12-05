@@ -193,6 +193,10 @@ void bk_text_icon(const BKRect *rect,
                   const uchar color[4],
                   int align,
                   bool enabled);
+/* The layout bk_text_icon gives its icon and label, for a host that draws the
+ * icon itself: the icon's centre x, and the label's first pixel. */
+float bk_text_icon_cx(const BKRect *rect, const char *label);
+int bk_text_label_x(const BKRect *rect);
 int bk_icon_size(void);
 void bk_icon(int icon, float cx, float cy, const uchar *color, float alpha, float size);
 const float *bk_icon_tint(int icon); /* NULL: use text color */
@@ -577,6 +581,11 @@ void bk_strs_set(BKStrs *s, const char *const *v, int n);
 void bk_strs_free(BKStrs *s);
 void bk_retain(void *ref);
 void bk_release(void *ref);
+/* Forget a node's own host-drawn marks: a tab's icon and close box
+ * (kit_widgets.c), a tree's row icons (kit_views.c). BK_node_clear_marks
+ * (kit_core.c) walks the subtree and calls both. */
+void bk_tabs_clear_marks(BKNode *n);
+void bk_tree_clear_marks(BKNode *n);
 
 /* Value helpers shared by classes. */
 void bk_set_value(BKNode *n, double v);           /* clamp + notify */

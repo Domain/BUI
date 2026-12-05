@@ -425,7 +425,11 @@ and `raiseItem` changes z-order.
 - `bui.tree`: `TreeItem` rows with label, icon, `expanded`, `marked`,
   `toggle0`..`toggle31`, columns (`setValues`) and children. `setRoots`,
   `selected`, `select`, `rowCount`, `rowItem` and `rowRect` drive a `"tree"`
-  node.
+  node. `setRowIcon` hands the row's two marks - the disclosure and the item's
+  icon - to the host: the kit keeps the layout and the ink and calls back with
+  the geometry, so a tree can use its own icon set. A tree's metrics are node
+  properties: `"row_h"` (how tall a row is), `"indent"` (how far one level
+  steps in) and `"guides"` (the hierarchy lines), each defaulting to Blender's.
 - `bui.custom`: `setCustom(node, CustomHandlers(...))` gives a `"custom"` node
   its own event, frame and draw callbacks. The node keeps the `Custom` object
   alive; `requestFrame`, `setCursor` and `hasFocus` complete the API.
