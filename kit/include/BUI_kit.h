@@ -132,7 +132,11 @@ enum {
   /* A pinch or a turn over an "events" node (two fingers, or a trackpad: BK_magnify / BK_rotate):
    * ref = "mods kind x y", kind BK_GESTURE_*, x, y its centre relative to the node; a = the amount:
    * MAGNIFY the scale change (0.1 = 10% larger), ROTATE degrees (> 0 counter-clockwise). */
-  BK_EV_GESTURE
+  BK_EV_GESTURE,
+  /* A tab's close box was pressed: a = the tab's index, ref = its page (a "tabs" node
+   * whose close box the host draws: BK_tabs_set_tab_close). The host closes the page
+   * and takes the tab away. */
+  BK_EV_CLOSE
 };
 
 /* BK_EV_GESTURE kinds: Blender's MOUSEZOOM and MOUSEROTATE. A pan is a scroll (BK_scroll_px). */
@@ -333,6 +337,41 @@ void BK_tree_select(BKNode *tree, BKTreeItem *item);
 int BK_tree_row_count(BKNode *tree);
 BKTreeItem *BK_tree_row(BKNode *tree, int row);
 void BK_tree_row_rect(BKNode *tree, int row, int r_rect[4]);
+
+/* A tab's two marks, drawn by the host.
+ *
+ * Blender's tabs are labels; a browser's are an icon, a name and a close box.
+ * A host with its own icon set (Dawn draws its whole shell that way) hands the
+ * kit two pens, each given a box: the icon at the tab's left, the close box at
+ * its right, both `size` pixels square. The kit keeps the tab's width, the gap
+ * either side of the label, and the label's ellipsis; the host draws in the box
+ * and nothing else. Both are optional and independent - an icon without a close
+ * box, or the other way round, is a tab with one mark.
+ *
+ * A press in the close box sends BK_EV_CLOSE with the tab's index and its page,
+ * instead of selecting the tab. `active` is whether the tab is the current one
+ * (its icon may take the accent, its close box the full ink); `hot` whether the
+ * pointer is over it, which is when a browser shows the X at all. Draw into
+ * `raster` at once: it is only valid during the call. */
+enum { BK_TAB_MARK_ICON = 0, BK_TAB_MARK_CLOSE = 1 };
+
+typedef struct BKTabMark {
+  BKNode *tabs;           /* the tab strip being drawn */
+  int index;              /* the tab */
+  void *page;             /* the tab's page: the node ref the host gave it */
+  BuiRaster *raster;      /* the frame's target */
+  int part;               /* BK_TAB_MARK_* */
+  float x, y, w, h;       /* the box the mark goes in */
+  int active;             /* this tab is the current one */
+  int hot;                /* the pointer is over this tab */
+} BKTabMark;
+
+typedef void (*BKTabMarkFn)(void *user, const BKTabMark *mark);
+
+/* `size` is the box's side in pixels. NULL draws nothing and gives the room back
+ * (the tab is a label again). The kit keeps neither the pens nor `user`. */
+void BK_tabs_set_tab_icon(BKNode *tabs, int size, BKTabMarkFn draw, void *user);
+void BK_tabs_set_tab_close(BKNode *tabs, int size, BKTabMarkFn draw, void *user);
 
 /* Menus. A spec array describes items; nested submenus via `sub`. */
 typedef struct BKMenuSpec {

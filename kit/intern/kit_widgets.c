@@ -939,20 +939,113 @@ static int tab_h(void)
   return bk_iround(1.25f * u());
 }
 
-static void tab_geom(BKNode *n, int i, int *x, int *w)
+/* The host's marks: a tab's icon on the left, its close box on the right. Both
+ * are boxes the host draws into, sized when it asks for them; the kit keeps the
+ * label between them and the tab's width around them. */
+typedef struct TabMarks {
+  BKTabMarkFn icon;
+  void *icon_user;
+  int icon_w;
+  BKTabMarkFn close;
+  void *close_user;
+  int close_w;
+} TabMarks;
+
+#define TABS_MARKS(n) ((TabMarks *)(n)->ext)
+
+static TabMarks *tabs_marks(BKNode *n, bool create)
 {
-  int xx = n->x;
-  for (int k = 0; k < n->items.n; k++) {
-    const int tw = (int)bk_text_width(n->items.v[k], -1, false) + 2 * u();
-    if (k == i) {
-      *x = xx;
-      *w = tw;
-      return;
-    }
-    xx += tw + 2;
+  TabMarks *m = TABS_MARKS(n);
+  if (!m && create) {
+    m = (TabMarks *)calloc(1, sizeof(TabMarks));
+    n->ext = m;
   }
-  *x = xx;
-  *w = 0;
+  return m;
+}
+
+static void tabs_free(BKNode *n)
+{
+  free(n->ext);
+  n->ext = NULL;
+}
+
+/* A tab with marks breathes like a browser's (10 in from the left, 6 to the
+ * right, 8 between a mark and the label); one with none keeps Blender's. */
+static int tab_pad_l(void)
+{
+  return bk_iround(0.5f * u());
+}
+
+static int tab_pad_r(void)
+{
+  return bk_iround(0.3f * u());
+}
+
+static int tab_gap(void)
+{
+  return bk_iround(0.4f * u());
+}
+
+static bool tabs_marked(const BKNode *n)
+{
+  const TabMarks *m = TABS_MARKS(n);
+  return m && (m->icon || m->close);
+}
+
+typedef struct TabBox {
+  int x, w;
+  int icon_x;     /* -1: no icon */
+  int label_x;
+  int label_w;    /* the label's own width: the box handed to bk_text_in keeps it whole */
+  int close_x;    /* -1: no close box */
+} TabBox;
+
+static int tab_width(BKNode *n, int k)
+{
+  const TabMarks *m = TABS_MARKS(n);
+  const int text = (int)bk_text_width(n->items.v[k], -1, false);
+  if (!tabs_marked(n)) {
+    return text + 2 * u();
+  }
+  int w = tab_pad_l() + text + tab_pad_r();
+  if (m->icon) {
+    w += m->icon_w + tab_gap();
+  }
+  if (m->close) {
+    w += m->close_w + tab_gap();
+  }
+  return w;
+}
+
+/* Where tab `i` is, and where its three parts start. */
+static void tab_geom(BKNode *n, int i, TabBox *b)
+{
+  const TabMarks *m = TABS_MARKS(n);
+  int x = n->x;
+  for (int k = 0; k < n->items.n && k < i; k++) {
+    x += tab_width(n, k) + 2;
+  }
+  b->x = x;
+  b->w = (i >= 0 && i < n->items.n) ? tab_width(n, i) : 0;
+  b->icon_x = -1;
+  b->close_x = -1;
+  b->label_w = (i >= 0 && i < n->items.n) ? (int)bk_text_width(n->items.v[i], -1, false) : 0;
+  int tx = b->x + tab_pad_l();
+  if (tabs_marked(n)) {
+    if (m->icon) {
+      b->icon_x = tx;
+      tx += m->icon_w + tab_gap();
+    }
+    b->label_x = tx;
+    if (m->close) {
+      b->close_x = b->x + b->w - tab_pad_r() - m->close_w;
+      /* A name too long for its tab ends where the X starts, not under it. */
+      b->label_w = BK_MIN(b->label_w, b->close_x - tab_gap() - b->label_x);
+    }
+  }
+  else {
+    b->label_x = b->x;
+  }
 }
 
 static void tabs_measure(BKNode *n, int *rw, int *rh)
@@ -965,7 +1058,7 @@ static void tabs_measure(BKNode *n, int *rw, int *rh)
     ph = BK_MAX(ph, h);
   }
   for (int k = 0; k < n->items.n; k++) {
-    tabs_w += (int)bk_text_width(n->items.v[k], -1, false) + 2 * u() + 2;
+    tabs_w += tab_width(n, k) + 2;
   }
   *rw = BK_MAX(tabs_w, pw);
   *rh = tab_h() + ph;
@@ -992,9 +1085,26 @@ static int tabs_tab_at(BKNode *n, int x, int y)
     return -1;
   }
   for (int i = 0; i < n->items.n; i++) {
-    int tx, tw;
-    tab_geom(n, i, &tx, &tw);
-    if (x >= tx && x < tx + tw) {
+    TabBox b;
+    tab_geom(n, i, &b);
+    if (x >= b.x && x < b.x + b.w) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/* A press in a tab's close box: only where the host asked for one. */
+static int tabs_close_at(BKNode *n, int x, int y)
+{
+  const TabMarks *m = TABS_MARKS(n);
+  if (!m || !m->close || y < n->y + 2 || y >= n->y + tab_h()) {
+    return -1;
+  }
+  for (int i = 0; i < n->items.n; i++) {
+    TabBox b;
+    tab_geom(n, i, &b);
+    if (b.close_x >= 0 && x >= b.close_x - 2 && x < b.close_x + m->close_w + 2) {
       return i;
     }
   }
@@ -1012,6 +1122,12 @@ static BKNode *tabs_hit(BKNode *n, int x, int y)
 
 static int tabs_press(BKNode *n, BKEvent *e)
 {
+  const int closing = tabs_close_at(n, e->x, e->y);
+  if (closing >= 0) {
+    /* The host owns the page: it closes it, and takes the tab away. */
+    bk_emit(n, BK_EV_CLOSE, closing < n->nkids ? n->kids[closing]->ref : NULL, closing, 0);
+    return 1;
+  }
   tabs_select(n, tabs_tab_at(n, e->x, e->y));
   return 1;
 }
@@ -1042,14 +1158,43 @@ static int tabs_wheel(BKNode *n, BKEvent *e)
   return 0;
 }
 
+/* Hand one of a tab's marks to the host's pen, with the box it may fill. */
+static void tab_mark(BKNode *n, const TabMarks *m, bool icon, int i, int x, bool active)
+{
+  if (x < 0) {
+    return;
+  }
+  const BKTabMarkFn fn = icon ? m->icon : m->close;
+  if (!fn) {
+    return;
+  }
+  const int size = icon ? m->icon_w : m->close_w;
+  BKTabMark mark;
+  memset(&mark, 0, sizeof(mark));
+  mark.tabs = n;
+  mark.index = i;
+  mark.page = i < n->nkids ? n->kids[i]->ref : NULL;
+  mark.raster = bk_draw.r;
+  mark.part = icon ? BK_TAB_MARK_ICON : BK_TAB_MARK_CLOSE;
+  mark.x = (float)x;
+  mark.y = (float)(n->y + 2 + (tab_h() - 2 - size) / 2);
+  mark.w = (float)size;
+  mark.h = (float)size;
+  mark.active = active ? 1 : 0;
+  mark.hot = i == n->hot ? 1 : 0;
+  fn(icon ? m->icon_user : m->close_user, &mark);
+}
+
 static void tabs_draw(BKNode *n)
 {
   const int th = tab_h();
   const float rad = bk_widget_radius(&bk_theme.tab);
+  const TabMarks *m = TABS_MARKS(n);
+  const bool marked = tabs_marked(n);
   float c[4];
   for (int i = 0; i < n->items.n; i++) {
-    int tx, tw;
-    tab_geom(n, i, &tx, &tw);
+    TabBox b;
+    tab_geom(n, i, &b);
     const bool active = i == n->current;
     if (active) {
       bk_rgba(bk_theme.panel_back, c);
@@ -1061,10 +1206,21 @@ static void tabs_draw(BKNode *n)
       }
       bk_rgba(w.inner, c);
     }
-    bk_roundbox(tx, n->y + 2, tw, th - 2 + (active ? 2 : 0), rad, CNR_TL | CNR_TR, c);
-    BKRect tr = bk_rect(tx, n->y + 2, tw, th - 2);
-    bk_text_in(&tr, n->items.v[i], active ? bk_theme.tab.text_sel : bk_theme.tab.text,
-               BK_ALIGN_CENTER, false);
+    bk_roundbox(b.x, n->y + 2, b.w, th - 2 + (active ? 2 : 0), rad, CNR_TL | CNR_TR, c);
+    const uchar *ink = active ? bk_theme.tab.text_sel : bk_theme.tab.text;
+    if (marked) {
+      /* The label keeps the middle; its box is the label's own width either
+       * side of the padding bk_text_in adds, so nothing ellipsizes that fits,
+       * and a name too long stops where the close box starts. */
+      BKRect tr = bk_rect(b.label_x - bk_pad(), n->y + 2, b.label_w + 2 * bk_pad(), th - 2);
+      bk_text_in(&tr, n->items.v[i], ink, BK_ALIGN_LEFT, false);
+      tab_mark(n, m, true, i, b.icon_x, active);
+      tab_mark(n, m, false, i, b.close_x, active);
+    }
+    else {
+      BKRect tr = bk_rect(b.x, n->y + 2, b.w, th - 2);
+      bk_text_in(&tr, n->items.v[i], ink, BK_ALIGN_CENTER, false);
+    }
   }
   bk_rgba(bk_theme.panel_back, c);
   bk_roundbox(n->x, n->y + th, n->w, n->h - th, rad, CNR_ALL & ~CNR_TL, c);
@@ -1096,14 +1252,14 @@ static bool tabs_a11y_item(BKNode *n, int i, BKA11yNode *r)
   if (i >= n->items.n) {
     return false;
   }
-  int tx, tw;
-  tab_geom(n, i, &tx, &tw);
+  TabBox b;
+  tab_geom(n, i, &b);
   r->role = BK_ROLE_TAB;
   r->name = n->items.v[i];
   r->flags = BK_A11Y_SELECTABLE | BK_A11Y_CLICKABLE | (i == n->current ? BK_A11Y_SELECTED : 0);
-  r->x = (float)tx;
+  r->x = (float)b.x;
   r->y = (float)n->y;
-  r->w = (float)tw;
+  r->w = (float)b.w;
   r->h = (float)tab_h();
   return true;
 }
@@ -1115,6 +1271,35 @@ static int tabs_a11y_do(BKNode *n, int item, int action)
   }
   tabs_select(n, item);
   return 1;
+}
+
+/* A tab's icon and its close box, drawn by the host (NULL: none - a tab is a
+ * label, as Blender's are). The box's width is in pixels; the kit keeps the
+ * room for it in the tab's width and leaves the label what is left. */
+void BK_tabs_set_tab_icon(BKNode *tabs, int size, BKTabMarkFn draw, void *user)
+{
+  TabMarks *m = tabs_marks(tabs, true);
+  if (!m) {
+    return;
+  }
+  m->icon = draw;
+  m->icon_user = user;
+  m->icon_w = draw ? BK_MAX(0, size) : 0;
+  bk_relayout(tabs);
+  bk_invalidate(tabs);
+}
+
+void BK_tabs_set_tab_close(BKNode *tabs, int size, BKTabMarkFn draw, void *user)
+{
+  TabMarks *m = tabs_marks(tabs, true);
+  if (!m) {
+    return;
+  }
+  m->close = draw;
+  m->close_user = user;
+  m->close_w = draw ? BK_MAX(0, size) : 0;
+  bk_relayout(tabs);
+  bk_invalidate(tabs);
 }
 
 const BKClass bk_cls_tabs = {.name = "tabs", .a11y_role = BK_ROLE_TAB_LIST,
@@ -1129,7 +1314,8 @@ const BKClass bk_cls_tabs = {.name = "tabs", .a11y_role = BK_ROLE_TAB_LIST,
                              .press = tabs_press,
                              .move = tabs_move,
                              .leave = tabs_leave,
-                             .wheel = tabs_wheel};
+                             .wheel = tabs_wheel,
+                             .free_ext = tabs_free};
 
 /* The Properties editor's navigation bar (space_properties.py,
  * PROPERTIES_PT_navigation_bar): icon-only tab buttons scaled 1.4, in aligned
