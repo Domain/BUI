@@ -382,6 +382,32 @@ private void testTabs() {
     check(activeIndex == 1, "the mark knows the current tab");
     check(hotIndex == 1, "the mark knows the tab under the pointer");
 
+    // A mark larger than the base header grows the header instead of being
+    // painted under the page.
+    strip.setTabIcon((TabMark at) {}, 16);
+    const int shortHeader = strip.natural()[1];
+    float tallY, tallH;
+    strip.setTabIcon((TabMark at) {
+        tallY = at.y;
+        tallH = at.h;
+    }, 32);
+    const int tallHeader = strip.natural()[1];
+    context.render(raster, true);
+    check(tallHeader > shortHeader, "the header grows with a taller mark");
+    check(tallH == 32 && tallY >= strip.rect()[1] + 2, "a tall mark starts inside the header");
+
+    // A handler that throws must not unwind through the kit's frame: the
+    // exception comes back from render(), after the frame has completed.
+    strip.setTabIcon((TabMark at) { throw new Exception("mark broke"); });
+    bool threw;
+    try {
+        context.render(raster, true);
+    }
+    catch (Exception e) {
+        threw = e.msg == "mark broke";
+    }
+    check(threw, "a throwing mark is rethrown after the frame finishes");
+
     raster.free();
     context.free();
     root.free();

@@ -10,6 +10,7 @@
 
 module bui.tabs;
 
+import bui.context : Context;
 import bui.errors : BuiException;
 import bui.gpu : BuiRaster;
 import bui.internal.util : cslice;
@@ -42,6 +43,7 @@ alias TabMarkHandler = void delegate(TabMark mark);
 private final class TabMarkSink {
     TabMarkHandler draw;
     Raster raster;
+    BKNode* node;
 
     private static extern(C) void callback(void* data, const(BKTabMark)* mark) {
         auto self = cast(TabMarkSink) data;
@@ -65,8 +67,27 @@ private final class TabMarkSink {
         at.active = mark.active != 0;
         at.hot = mark.hot != 0;
         at.raster = self.raster;
-        self.draw(at);
+        try {
+            self.draw(at);
+        }
+        catch (Throwable e) {
+            // The kit's frame must finish; check() rethrows for the host.
+            if (auto ctx = Context.contextAt(BK_node_context(self.node))) {
+                ctx.store(e);
+            }
+        }
     }
+}
+
+/// Both marks share one node-scoped registration, so clearing one releases
+/// only that sink and re-registering never accumulates handlers.
+private final class TabMarkSinks {
+    TabMarkSink icon;
+    TabMarkSink close;
+}
+
+private void keepSinks(Node tabs, TabMarkSinks sinks) {
+    tabs.attachObject(sinks.icon is null && sinks.close is null ? null : sinks);
 }
 
 /// Draw each tab's icon in a `size` square box at the tab's left; null draws
@@ -76,14 +97,27 @@ private final class TabMarkSink {
 /// mark, not a button.
 void setTabIcon(Node tabs, TabMarkHandler draw, int size = 16) {
     auto tabs_node = handle(tabs, "setTabIcon");
+    auto sinks = cast(TabMarkSinks) tabs.attachedObject();
     if (draw is null) {
         BK_tabs_set_tab_icon(tabs_node, 0, null, null);
+        if (sinks !is null) {
+            sinks.icon = null;
+            keepSinks(tabs, sinks);
+        }
         return;
     }
-    auto sink = new TabMarkSink();
+    if (sinks is null) {
+        sinks = new TabMarkSinks();
+    }
+    auto sink = sinks.icon;
+    if (sink is null) {
+        sink = new TabMarkSink();
+        sink.node = tabs_node;
+    }
     sink.draw = draw;
     BK_tabs_set_tab_icon(tabs_node, size, &TabMarkSink.callback, cast(void*) sink);
-    tabs.keepAlive(sink);
+    sinks.icon = sink;
+    keepSinks(tabs, sinks);
 }
 
 /// Draw each tab's close box in a `size` square box at its right; null draws
@@ -94,14 +128,27 @@ void setTabIcon(Node tabs, TabMarkHandler draw, int size = 16) {
 /// kit keeps neither.
 void setTabClose(Node tabs, TabMarkHandler draw, int size = 16) {
     auto tabs_node = handle(tabs, "setTabClose");
+    auto sinks = cast(TabMarkSinks) tabs.attachedObject();
     if (draw is null) {
         BK_tabs_set_tab_close(tabs_node, 0, null, null);
+        if (sinks !is null) {
+            sinks.close = null;
+            keepSinks(tabs, sinks);
+        }
         return;
     }
-    auto sink = new TabMarkSink();
+    if (sinks is null) {
+        sinks = new TabMarkSinks();
+    }
+    auto sink = sinks.close;
+    if (sink is null) {
+        sink = new TabMarkSink();
+        sink.node = tabs_node;
+    }
     sink.draw = draw;
     BK_tabs_set_tab_close(tabs_node, size, &TabMarkSink.callback, cast(void*) sink);
-    tabs.keepAlive(sink);
+    sinks.close = sink;
+    keepSinks(tabs, sinks);
 }
 
 private BKNode* handle(Node tabs, string operation) {
