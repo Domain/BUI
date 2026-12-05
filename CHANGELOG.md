@@ -6,12 +6,16 @@ All notable changes to **blenderui** (BUI). The format follows
 
 ## [Unreleased]
 
+### Added
+- **A tree's row icons can be drawn by the host** (`BK_tree_set_row_icon`, `setRowIcon` in D). The kit calls `draw` once per mark, with the geometry and the ink it would have used: `BK_ROW_ICON_DISCLOSURE` for the expander (rows that have children) and `BK_ROW_ICON_ITEM` for the item's icon (items that have one), each with the icon id it would have drawn, the row's colour, and whether the row is the selected one. The kit still lays the rows out and writes the labels, so a host with its own pen - Dawn draws its whole icon set that way - changes the marks and nothing else. `BK_tree_row_rect`, row heights and the label's first pixel are unchanged; the two new internal metrics (`bk_text_icon_cx`, `bk_text_label_x`) are what the kit itself lays out with, so the two paths cannot drift apart.
+
 ### Fixed
 - **Text areas wrap without `field-sizing`.** A browser-look `<textarea>` now wraps long lines at its width, as Chrome's does (`white-space: pre-wrap`). Before, it wrapped only with `field-sizing: content`, so text in a fixed-size box ran off the right edge. Once the lines don't all fit, Blender's text box scroller appears, as on a growing field. `wrap="off"` keeps the old behaviour: one row per line. The kit has a new `"wrap"` key for this (0 is off). Blender-look text boxes are unchanged.
 - **Positioned boxes paint above the page, in stacking contexts.** Painting followed tree order, with z-index lifting a subtree, so an absolutely positioned box was covered by in-flow boxes after it, and a `z-index: 100` inside a `z-index: 1` parent beat a `z-index: 2` sibling. Boxes now paint in CSS 2 Appendix E order, as Blink's paint layers do: each stacking context paints its own box, its negative levels, its in-flow content, then its positioned boxes (z-index `auto` and 0) and its positive levels. A positioned, fixed or sticky box, a flex or grid item with a z-index, opacity below 1, a transform, a filter or `isolation` make one. Hit testing follows the same order.
 - **Box shadows keep each corner's radius.** A hard shadow (no blur) on a box with different corners (`border-radius: 50px 0`) drew every corner with the largest one.
 - **`calc()` mixing a percentage and a length in a position** (`radial-gradient(at calc(50px + 50%) ...)`, `background-position`, `background-size`) dropped the whole value.
 - Web-platform-tests: **4,924 of 7,135 pass (69.0%)**, from 4,860.
+
 
 ## [0.6.0] - 2026-11-26
 

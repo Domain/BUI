@@ -334,6 +334,40 @@ int BK_tree_row_count(BKNode *tree);
 BKTreeItem *BK_tree_row(BKNode *tree, int row);
 void BK_tree_row_rect(BKNode *tree, int row, int r_rect[4]);
 
+/* A row's marks, drawn by the host.
+ *
+ * The kit draws a row's disclosure and its item icon from its own icon set,
+ * at Blender's weight and in Blender's shapes. A host with its own pen takes
+ * both over: `draw` is called once per mark, with the geometry and the ink the
+ * kit would have used, and the kit still places the label - the metrics do not
+ * change, so the text stays where it was and only the marks differ.
+ *
+ * `part` says which mark: BK_ROW_ICON_DISCLOSURE for the expander, called only
+ * on rows that have children, and BK_ROW_ICON_ITEM for the item's icon, called
+ * only when the item has one. `icon` is the id the kit would have drawn, so a
+ * tree keeps its icon vocabulary ("FILE_FOLDER", "FILE_BLANK"); `color` is the
+ * row's ink (its label's) and `selected` the row's state, for a host whose
+ * icons change with the selection. Draw into `raster` at once: it is only
+ * valid during the call. */
+enum { BK_ROW_ICON_DISCLOSURE = 0, BK_ROW_ICON_ITEM = 1 };
+
+typedef struct BKRowIcon {
+  const BKTreeItem *item; /* the row being drawn */
+  BuiRaster *raster;      /* the frame's target */
+  int part;               /* BK_ROW_ICON_* */
+  int icon;               /* the icon id the kit would have drawn */
+  float cx, cy;           /* the mark's centre, in the tree's pixels */
+  float size;             /* the square the mark fits in */
+  unsigned char color[4]; /* the row's ink, straight alpha */
+  int selected;           /* non-zero on the selected row */
+} BKRowIcon;
+
+typedef void (*BKRowIconFn)(void *user, const BKRowIcon *mark);
+
+/* Draw the marks of `tree`'s rows with `draw` and `user` (NULL: the kit's own
+ * icons again). The tree keeps neither: release them in the callback's owner. */
+void BK_tree_set_row_icon(BKNode *tree, BKRowIconFn draw, void *user);
+
 /* Menus. A spec array describes items; nested submenus via `sub`. */
 typedef struct BKMenuSpec {
   const char *text;     /* NULL or "-" = separator */

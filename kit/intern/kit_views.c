@@ -579,6 +579,8 @@ typedef struct TreeData {
   BKTreeItem *rename_item; /* stable target while an edit is open */
   int columns[8]; /* toggle columns: icon pairs (off, on) */
   int ncolumns;
+  BKRowIconFn row_icon; /* the host's pen for a row's two marks, NULL: the kit's icons */
+  void *row_icon_user;
   /* flattened rows, rebuilt on demand */
   BKTreeItem **rows;
   int *depth;
@@ -1032,6 +1034,32 @@ static int tree_press_row(BKNode *n, int row, BKEvent *e)
   return 0;
 }
 
+/* One of a row's two marks: through the host's pen when the tree has one, else
+ * from the kit's icon set. */
+static void tree_row_mark(BKNode *n, BKTreeItem *it, int part, int icon, float cx, float cy,
+                          const uchar color[4], float alpha)
+{
+  TreeData *t = TREE(n);
+  if (!icon) {
+    return;
+  }
+  if (!t->row_icon) {
+    bk_icon(icon, cx, cy, color, alpha, 0);
+    return;
+  }
+  BKRowIcon mark;
+  mark.item = it;
+  mark.raster = bk_draw.r;
+  mark.part = part;
+  mark.icon = icon;
+  mark.cx = cx;
+  mark.cy = cy;
+  mark.size = (float)bk_icon_size();
+  memcpy(mark.color, color, 4);
+  mark.selected = it == t->selected;
+  t->row_icon(t->row_icon_user, &mark);
+}
+
 static void tree_draw_row(BKNode *n, int row, const BKRect *r, const uchar color[4])
 {
   TreeData *t = TREE(n);
@@ -1044,16 +1072,29 @@ static void tree_draw_row(BKNode *n, int row, const BKRect *r, const uchar color
   }
   const int ax = r->xmin + depth * ind;
   if (it->nkids) {
-    /* the disclosure triangle icons, as Blender's tree views draw them */
-    bk_icon(bk_icons_lookup(it->expanded ? "DISCLOSURE_TRI_DOWN" : "DISCLOSURE_TRI_RIGHT"),
-            ax + ind * 0.5f, r->ymin + bk_rh(r) * 0.5f, color, 0.8f, 0);
+    /* the disclosure, which Blender draws as a triangle */
+    tree_row_mark(n, it, BK_ROW_ICON_DISCLOSURE,
+                  bk_icons_lookup(it->expanded ? "DISCLOSURE_TRI_DOWN" : "DISCLOSURE_TRI_RIGHT"),
+                  ax + ind * 0.5f, r->ymin + bk_rh(r) * 0.5f, color, 0.8f);
   }
   const int right = t->ncolumns ? tree_col_x(n, 0) : r->xmax;
   int xs[17];
   const int ncols = BK_MIN(16, BK_MAX(n->shortcuts.n, it->values.n + 1));
   rv_columns(n, ncols, r->xmin, right - r->xmin, xs);
   BKRect lr = {t->flat ? r->xmin : ax + ind - bk_pad() / 2, r->ymin, xs[1], r->ymax};
-  bk_text_icon(&lr, it->label, it->icon, color, BK_ALIGN_LEFT, NODE_ENABLED(n));
+  if (t->row_icon) {
+    /* The kit's metrics, the host's mark: the label keeps its place. */
+    BKRect tr = lr;
+    if (it->icon) {
+      tree_row_mark(n, it, BK_ROW_ICON_ITEM, it->icon, bk_text_icon_cx(&lr),
+                    lr.ymin + bk_rh(&lr) * 0.5f, color, 1.0f);
+      tr.xmin = bk_text_label_x(&lr);
+    }
+    bk_text_in(&tr, it->label, color, BK_ALIGN_LEFT, false);
+  }
+  else {
+    bk_text_icon(&lr, it->label, it->icon, color, BK_ALIGN_LEFT, NODE_ENABLED(n));
+  }
   for (int k = 1; k < ncols && k - 1 < it->values.n; k++) {
     BKRect cr = bk_rect(xs[k], r->ymin, xs[k + 1] - xs[k], bk_rh(r));
     bk_text_in(&cr, it->values.v[k - 1], color, BK_ALIGN_LEFT, false);
@@ -1255,6 +1296,14 @@ void BK_tree_row_rect(BKNode *n, int row, int r[4])
   r[1] = rv_row_y(n, row);
   r[2] = n->w - 2 * rv_pad() - rv_bar_w(n);
   r[3] = u();
+}
+
+void BK_tree_set_row_icon(BKNode *n, BKRowIconFn draw, void *user)
+{
+  TreeData *t = TREE(n);
+  t->row_icon = draw;
+  t->row_icon_user = user;
+  bk_invalidate(n);
 }
 
 /* Toggle columns are configured through the "icons" strings property:

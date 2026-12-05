@@ -282,6 +282,67 @@ private void testTree() {
     check(rowCount(tree) == 0, "empty tree");
 
     tree.free();
+
+    // A host's pen for a row's two marks: the kit keeps the layout and says
+    // which mark, where, in what ink, and whether the row is the selected one.
+    auto frame = new Node("frame");
+    auto rowTree = new Node("tree");
+    rowTree.pack("fill", 1);
+    frame.add(rowTree);
+    auto folder = new TreeItem("Folder", iconId("FILE_FOLDER"));
+    auto file = new TreeItem("File", iconId("FILE_BLANK"));
+    folder.add(file);
+    setRoots(rowTree, [folder]);
+    select(rowTree, file);
+
+    auto context = new Context(frame);
+    auto raster = new Raster(240, 160);
+    int disclosures, items, wrongIcon, wrongPart, selectedMarks;
+    float markSize, markCx, markCy;
+    bool sawRaster;
+    RowIcon last;
+    rowTree.setRowIcon((RowIcon at) {
+        if (at.part == RowIconPart.disclosure) {
+            ++disclosures;
+        }
+        else if (at.part == RowIconPart.item) {
+            ++items;
+            if (at.icon != iconId("FILE_FOLDER") && at.icon != iconId("FILE_BLANK")) {
+                ++wrongIcon;
+            }
+        }
+        else {
+            ++wrongPart;
+        }
+        if (at.selected) {
+            ++selectedMarks;
+        }
+        sawRaster = at.raster !is null;
+        markSize = at.size;
+        markCx = at.cx;
+        markCy = at.cy;
+        last = at;
+    });
+    context.render(raster, true);
+
+    check(disclosures == 1, "one disclosure, on the row that has children");
+    check(items == 2, "one item mark per visible row");
+    check(wrongIcon == 0, "each mark reports the icon id the kit would have drawn");
+    check(wrongPart == 0, "a mark is a disclosure or an item");
+    check(selectedMarks == 1, "only the selected row's item says so");
+    check(sawRaster && markSize > 0 && markCx > 0 && markCy > 0, "a mark comes with a raster and a place");
+    check(last.item is file, "the last mark belongs to the last row");
+
+    // Null goes back to the kit's own icons.
+    items = 0;
+    disclosures = 0;
+    rowTree.setRowIcon(null);
+    context.render(raster, true);
+    check(items == 0 && disclosures == 0, "clearing the pen gives the icons back");
+
+    raster.free();
+    context.free();
+    frame.free();
 }
 
 private void testMenus() {
