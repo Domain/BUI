@@ -723,6 +723,25 @@ alias BKTabMarkFn = extern(C) void function(void* user, const(BKTabMark)* mark);
 
 void BK_tabs_set_tab_icon(BKNode* tabs, int size, BKTabMarkFn draw, void* user);
 void BK_tabs_set_tab_close(BKNode* tabs, int size, BKTabMarkFn draw, void* user);
+/* A row's marks, drawn by the host (see BUI_kit.h). */
+enum BK_ROW_ICON_DISCLOSURE = 0;
+enum BK_ROW_ICON_ITEM = 1;
+
+struct BKRowIcon {
+    const(BKTreeItem)* item;
+    BuiRaster* raster;
+    int part;
+    int icon;
+    float cx;
+    float cy;
+    float size;
+    ubyte[4] color;
+    int selected;
+}
+
+alias BKRowIconFn = extern(C) void function(void* user, const(BKRowIcon)* mark);
+
+void BK_tree_set_row_icon(BKNode* tree, BKRowIconFn draw, void* user);
 
 /* -- menus ----------------------------------------------------------------- */
 void BK_menubutton_set_items(BKNode* button, const(BKMenuSpec)* items, int n);

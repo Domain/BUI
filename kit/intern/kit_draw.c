@@ -1328,6 +1328,20 @@ void bk_text_icon(const BKRect *rect, const char *s, int icon, const uchar color
   bk_text_in(&tr, s, color, BK_ALIGN_LEFT, false);
 }
 
+/* The same two numbers bk_text_icon lays out with, for a host that draws the
+ * icon itself (a tree row's icons): the icon is `bk_icon_size()` square, and
+ * the label starts one icon and a quarter unit to its right. */
+float bk_text_icon_cx(const BKRect *rect)
+{
+  return rect->xmin + 0.2f * (float)bk_unit() + (float)bk_icon_size() * 0.5f;
+}
+
+int bk_text_label_x(const BKRect *rect)
+{
+  const float u = (float)bk_unit();
+  return (int)(bk_text_icon_cx(rect) + (float)bk_icon_size() * 0.5f + 0.25f * u) - bk_pad();
+}
+
 /** \} */
 
 /* -------------------------------------------------------------------- */

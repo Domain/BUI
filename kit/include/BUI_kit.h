@@ -332,6 +332,19 @@ const char *BK_tree_item_label(const BKTreeItem *item);
 int BK_tree_item_child_count(const BKTreeItem *item);
 BKTreeItem *BK_tree_item_child(const BKTreeItem *item, int i);
 void BK_tree_set_roots(BKNode *tree, BKTreeItem *const *roots, int n);
+/* A tree's metrics, as node properties (`BK_set_num`): how tall a row is, how
+ * far one level steps in, and whether the hierarchy lines under expanded
+ * parents are drawn. All three default to Blender's - the widget unit, 0.7 of
+ * it, lines on - so a tree that says nothing looks like an outliner. A host
+ * whose rows are a list of file names sets them once:
+ *
+ *   BK_set_num(tree, "row_h", 24);
+ *   BK_set_num(tree, "indent", 18);
+ *   BK_set_num(tree, "guides", 0);
+ *
+ * Row height moves the scrolling, the hit tests and the reader's row rects with
+ * it; `indent` moves the disclosure column and the label with it; `guides` only
+ * changes what is painted. */
 BKTreeItem *BK_tree_selected(BKNode *tree);
 void BK_tree_select(BKNode *tree, BKTreeItem *item);
 int BK_tree_row_count(BKNode *tree);
@@ -372,6 +385,39 @@ typedef void (*BKTabMarkFn)(void *user, const BKTabMark *mark);
  * (the tab is a label again). The kit keeps neither the pens nor `user`. */
 void BK_tabs_set_tab_icon(BKNode *tabs, int size, BKTabMarkFn draw, void *user);
 void BK_tabs_set_tab_close(BKNode *tabs, int size, BKTabMarkFn draw, void *user);
+/* A row's marks, drawn by the host.
+ *
+ * The kit draws a row's disclosure and its item icon from its own icon set,
+ * at Blender's weight and in Blender's shapes. A host with its own pen takes
+ * both over: `draw` is called once per mark, with the geometry and the ink the
+ * kit would have used, and the kit still places the label - the metrics do not
+ * change, so the text stays where it was and only the marks differ.
+ *
+ * `part` says which mark: BK_ROW_ICON_DISCLOSURE for the expander, called only
+ * on rows that have children, and BK_ROW_ICON_ITEM for the item's icon, called
+ * only when the item has one. `icon` is the id the kit would have drawn, so a
+ * tree keeps its icon vocabulary ("FILE_FOLDER", "FILE_BLANK"); `color` is the
+ * row's ink (its label's) and `selected` the row's state, for a host whose
+ * icons change with the selection. Draw into `raster` at once: it is only
+ * valid during the call. */
+enum { BK_ROW_ICON_DISCLOSURE = 0, BK_ROW_ICON_ITEM = 1 };
+
+typedef struct BKRowIcon {
+  const BKTreeItem *item; /* the row being drawn */
+  BuiRaster *raster;      /* the frame's target */
+  int part;               /* BK_ROW_ICON_* */
+  int icon;               /* the icon id the kit would have drawn */
+  float cx, cy;           /* the mark's centre, in the tree's pixels */
+  float size;             /* the square the mark fits in */
+  unsigned char color[4]; /* the row's ink, straight alpha */
+  int selected;           /* non-zero on the selected row */
+} BKRowIcon;
+
+typedef void (*BKRowIconFn)(void *user, const BKRowIcon *mark);
+
+/* Draw the marks of `tree`'s rows with `draw` and `user` (NULL: the kit's own
+ * icons again). The tree keeps neither: release them in the callback's owner. */
+void BK_tree_set_row_icon(BKNode *tree, BKRowIconFn draw, void *user);
 
 /* Menus. A spec array describes items; nested submenus via `sub`. */
 typedef struct BKMenuSpec {
