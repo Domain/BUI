@@ -328,6 +328,19 @@ const char *BK_tree_item_label(const BKTreeItem *item);
 int BK_tree_item_child_count(const BKTreeItem *item);
 BKTreeItem *BK_tree_item_child(const BKTreeItem *item, int i);
 void BK_tree_set_roots(BKNode *tree, BKTreeItem *const *roots, int n);
+/* A tree's metrics, as node properties (`BK_set_num`): how tall a row is, how
+ * far one level steps in, and whether the hierarchy lines under expanded
+ * parents are drawn. All three default to Blender's - the widget unit, 0.7 of
+ * it, lines on - so a tree that says nothing looks like an outliner. A host
+ * whose rows are a list of file names sets them once:
+ *
+ *   BK_set_num(tree, "row_h", 24);
+ *   BK_set_num(tree, "indent", 18);
+ *   BK_set_num(tree, "guides", 0);
+ *
+ * Row height moves the scrolling, the hit tests and the reader's row rects with
+ * it; `indent` moves the disclosure column and the label with it; `guides` only
+ * changes what is painted. */
 BKTreeItem *BK_tree_selected(BKNode *tree);
 void BK_tree_select(BKNode *tree, BKTreeItem *item);
 int BK_tree_row_count(BKNode *tree);
