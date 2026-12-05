@@ -702,6 +702,7 @@ alias BKTabMarkFn = extern(C) void function(void* user, const(BKTabMark)* mark);
 
 void BK_tabs_set_tab_icon(BKNode* tabs, int size, BKTabMarkFn draw, void* user);
 void BK_tabs_set_tab_close(BKNode* tabs, int size, BKTabMarkFn draw, void* user);
+void BK_node_clear_marks(BKNode* node);
 
 /* -- trees ----------------------------------------------------------------- */
 BKTreeItem* BK_tree_item_new(const(char)* label, int icon);
@@ -870,6 +871,8 @@ BKContext* BK_context_new(BKNode* root);
 void BK_context_free(BKContext* ctx);
 void BK_context_set_host(BKContext* ctx, const(BKHost)* host);
 void* BK_context_host_data(BKContext* ctx);
+void BK_context_set_user(BKContext* ctx, void* user);
+void* BK_context_user(BKContext* ctx);
 void BK_context_set_header(BKContext* ctx, BKNode* header);
 BKNode* BK_context_root(BKContext* ctx);
 

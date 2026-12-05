@@ -426,12 +426,27 @@ private void testTabs() {
     // released sink. The probe runs on its own thread: a dead stack slot on
     // this one would keep the sink alive by itself, and the test would pass
     // with the bug it is meant to catch.
-    int afterOn, released;
-    released = 0;
-    tabEpochProbe(&afterOn, &released);
+    tabProbeCalls = 0;
+    tabProbeReleased = 0;
+    tabEpochProbe(&tabProbeCalls, &tabProbeReleased);
     GC.collect();
-    check(released == 0, "a handler under another epoch does not release a tab mark");
+    check(tabProbeReleased == 0, "a handler under another epoch does not release a tab mark");
     freeTabProbe();
+
+    // The sink lives in the owning ancestor's store, so when the collector
+    // takes that ancestor it must also take the native callbacks: a surviving
+    // tabs node must not draw into the released sink.
+    int staleTabCalls;
+    auto tabSurvivor = collectedTabMarkProbe(&staleTabCalls);
+    GC.collect();
+    new Node("frame").free(); // frees what the collection queued
+    auto tabContext = new Context(tabSurvivor);
+    auto tabRaster = new Raster(200, 120);
+    tabContext.render(tabRaster, true);
+    check(staleTabCalls == 0, "a collected owner clears its surviving tabs marks");
+    tabRaster.free();
+    tabContext.free();
+    tabSurvivor.free();
 
     raster.free();
     context.free();
@@ -466,6 +481,10 @@ private TabMarkHandler captureTabMarkFlag(int* calls, int* released) {
 /// broken one the handler's epoch drops it.
 private __gshared Node g_tabProbeHost;
 
+/// The probe's counters outlive the probe: the sink may be finalized after the
+/// call returns, and a stack slot would be gone by then.
+private __gshared int tabProbeCalls, tabProbeReleased;
+
 /// Register a mark and then a handler on a tabs node, and report whether the
 /// mark's sink was released. A thread gives the probe a stack the main
 /// collector no longer scans, so nothing but the owner reaches the sink.
@@ -487,6 +506,29 @@ private void freeTabProbe() {
         g_tabProbeHost.free();
         g_tabProbeHost = null;
     }
+}
+
+/// Build a frame around a marked tabs node and return the tabs. The frame is
+/// reachable only through the tabs' native parent, so the next collection
+/// takes it; a thread gives the probe a stack the main collector no longer
+/// scans, so no D reference keeps the frame alive.
+private Node collectedTabMarkProbe(int* calls) {
+    Node tabs;
+    auto thread = new Thread({
+        auto host = new Node("frame");
+        auto t = new Node("tabs");
+        host.add(t);
+        auto page = new Node("label");
+        page.set("text", "one");
+        t.add(page);
+        t.setStrs("items", ["one"]);
+        t.set("current", 0);
+        t.setTabIcon((TabMark at) { ++*calls; }, 16);
+        tabs = t;
+    });
+    thread.start();
+    thread.join();
+    return tabs;
 }
 
 private void testMenus() {

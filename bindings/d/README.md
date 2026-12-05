@@ -365,10 +365,10 @@ strip out and keeps each tab's label; the host draws the marks:
 
 ```d
 tabs.setTabIcon((TabMark at) {
-    /* at.part: the icon or the close box; at.index: the tab; at.page: the
-       tab's page; at.x/at.y/at.w/at.h: the box to draw in; at.active: the
-       current tab; at.hot: the pointer is over it; at.raster: the frame's
-       target, valid only during the call */
+    /* at.part: the icon or the close box; at.index: the tab, whose page is
+       the child at that index; at.x/at.y/at.w/at.h: the box to draw in;
+       at.active: the current tab; at.hot: the pointer is over it;
+       at.raster: the frame's target, valid only during the call */
 }, 16);
 tabs.setTabClose((TabMark at) { /* the close box */ }, 16);
 ```

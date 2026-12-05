@@ -1918,6 +1918,18 @@ void *BK_context_host_data(BKContext *ctx)
   return ctx ? ctx->host.data : NULL;
 }
 
+void BK_context_set_user(BKContext *ctx, void *user)
+{
+  if (ctx) {
+    ctx->user = user;
+  }
+}
+
+void *BK_context_user(BKContext *ctx)
+{
+  return ctx ? ctx->user : NULL;
+}
+
 void BK_context_set_header(BKContext *ctx, BKNode *header)
 {
   if (ctx->header) {

@@ -222,6 +222,20 @@ private struct HandlerStore {
         }
     }
 
+    /// Move every entry for `root`'s subtree into an empty `target`, without
+    /// searching it: a surviving wrapper's store is cleared before its
+    /// subtree's entries move in, so the two are disjoint. One subtree walk
+    /// plus one link per entry, instead of a search per entry.
+    void takeSubtreeDisjoint(BKNode* root, HandlerStore* target) {
+        if (empty) {
+            return;
+        }
+        target.append(take(root));
+        for (int i = 0, n = BK_node_child_count(root); i < n; ++i) {
+            takeSubtreeDisjoint(BK_node_child(root, i), target);
+        }
+    }
+
     /// Drop every entry for `root`'s subtree, over the native tree for the same
     /// reason.
     void dropSubtree(BKNode* root) {
@@ -236,6 +250,34 @@ private struct HandlerStore {
 
     void drop() {
         first = null;
+    }
+
+    /// Invalidate every handler without releasing attached objects. A
+    /// borrowed wrapper's native node is the kit's and may still draw through
+    /// an attached sink, so the sink must stay reachable; only the handlers
+    /// registered through this wrapper go. Entries that hold no sink are
+    /// unlinked, so they do not keep their closures alive.
+    void clearHandlers() {
+        for (auto p = &first; *p !is null;) {
+            auto entry = *p;
+            entry.set = HandlerSet.init;
+            if (entry.attached is null) {
+                *p = entry.next;
+            }
+            else {
+                p = &entry.next;
+            }
+        }
+    }
+
+    /// Append an entry without looking for its key: the caller knows the
+    /// source and target stores are disjoint.
+    private void append(HandlerEntry* entry) {
+        if (entry is null) {
+            return;
+        }
+        entry.next = first;
+        first = entry;
     }
 }
 
@@ -334,6 +376,10 @@ final class Node {
         handle = null;
         BK_node_set_ref(h, null);
         BK_custom_set(h, null, null); /* a custom node's handlers are D objects; 0 for other nodes */
+        // A D-owned descendant survives BK_node_free, but a host-drawn mark's
+        // sink belongs to this wrapper's store and becomes unreachable with
+        // it. Clear the native callbacks now, without touching that store.
+        BK_node_clear_marks(h);
         deferFree(h, false);
     }
 
@@ -350,9 +396,12 @@ final class Node {
             // The kit may have freed the native node before this wrapper's
             // destructor runs; never dereference `h` here. A new epoch makes
             // the owning wrapper ignore handlers registered through this
-            // borrowed wrapper, and a later `on()` replaces them.
+            // borrowed wrapper, and a later `on()` replaces them. The store
+            // keeps its attached objects: the native node is still the kit's
+            // and may draw through a mark's sink, so that sink must stay
+            // reachable until the callback is replaced or the node is freed.
             handlerEpoch_ = nextHandlerEpoch();
-            store_.drop();
+            store_.clearHandlers();
             hasHandlers_ = false;
             freeing = false;
             return;
@@ -565,7 +614,7 @@ final class Node {
                 continue;
             }
             wrapper.store_.drop();
-            store.takeSubtree(child, &wrapper.store_);
+            store.takeSubtreeDisjoint(child, &wrapper.store_);
         }
     }
 

@@ -973,6 +973,27 @@ static void tabs_free(BKNode *n)
   n->ext = NULL;
 }
 
+void BK_node_clear_marks(BKNode *n)
+{
+  if (!n) {
+    return;
+  }
+  if (n->cls == &bk_cls_tabs) {
+    TabMarks *m = TABS_MARKS(n);
+    if (m) {
+      m->icon = NULL;
+      m->icon_user = NULL;
+      m->icon_w = 0;
+      m->close = NULL;
+      m->close_user = NULL;
+      m->close_w = 0;
+    }
+  }
+  for (int i = 0; i < n->nkids; i++) {
+    BK_node_clear_marks(n->kids[i]);
+  }
+}
+
 /* A tab with marks breathes like a browser's (10 in from the left, 6 to the
  * right, 8 between a mark and the label); one with none keeps Blender's. */
 static int tab_pad_l(void)
@@ -1025,14 +1046,10 @@ static int tab_width(BKNode *n, int k)
   return w;
 }
 
-/* Where tab `i` is, and where its three parts start. */
-static void tab_geom(BKNode *n, int i, TabBox *b)
+/* Where tab `i`'s three parts start when the tab begins at `x`. */
+static void tab_geom_at(BKNode *n, int i, int x, TabBox *b)
 {
   const TabMarks *m = TABS_MARKS(n);
-  int x = n->x;
-  for (int k = 0; k < n->items.n && k < i; k++) {
-    x += tab_width(n, k) + 2;
-  }
   b->x = x;
   b->w = (i >= 0 && i < n->items.n) ? tab_width(n, i) : 0;
   b->has_icon = b->has_close = false;
@@ -1057,6 +1074,16 @@ static void tab_geom(BKNode *n, int i, TabBox *b)
   else {
     b->label_x = b->x;
   }
+}
+
+/* Where tab `i` is: walk the widths before it, then its own parts. */
+static void tab_geom(BKNode *n, int i, TabBox *b)
+{
+  int x = n->x;
+  for (int k = 0; k < n->items.n && k < i; k++) {
+    x += tab_width(n, k) + 2;
+  }
+  tab_geom_at(n, i, x, b);
 }
 
 static void tabs_measure(BKNode *n, int *rw, int *rh)
@@ -1126,12 +1153,13 @@ static int tabs_close_at(BKNode *n, int x, int y)
   if (y < my - 2 || y >= my + size + 2) {
     return -1;
   }
-  for (int i = 0; i < n->items.n; i++) {
+  for (int i = 0, left = n->x; i < n->items.n; i++) {
     TabBox b;
-    tab_geom(n, i, &b);
+    tab_geom_at(n, i, left, &b);
     if (b.has_close && x >= b.close_x - 2 && x < b.close_x + size + 2) {
       return i;
     }
+    left += b.w + 2;
   }
   return -1;
 }
