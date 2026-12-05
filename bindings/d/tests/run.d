@@ -448,6 +448,58 @@ private void testTabs() {
     tabContext.free();
     tabSurvivor.free();
 
+    // A survivor's own store keeps its marks when the parent is freed: a raw
+    // BK_node_add skips the D wrapper's handler moves, so the sinks stay on the
+    // detached tabs node, and the parent's handoff must not drop them.
+    int rawTabCalls, rawTabReleased;
+    auto rawParent = new Node("frame");
+    auto rawTabs = new Node("tabs");
+    rawTabs.add(new Node("label"));
+    rawTabs.setStrs("items", ["One"]);
+    rawTabs.set("current", 0);
+    rawTabs.setTabIcon(captureTabMarkFlag(&rawTabCalls, &rawTabReleased), 16);
+    rawParent.on((NodeEvent e) { });
+    check(BK_node_add(rawParent.handle, rawTabs.handle, -1) == 1, "raw tabs add");
+    rawParent.free();
+    GC.collect();
+    auto rawHost = new Node("frame");
+    rawHost.add(rawTabs);
+    auto rawContext = new Context(rawHost);
+    auto rawRaster = new Raster(200, 120);
+    rawContext.render(rawRaster, true);
+    check(rawTabCalls > 0, "a survivor's own tab mark sink survives the parent's free");
+    rawRaster.free();
+    rawContext.free();
+    rawHost.free();
+
+    // A mark inside a popup is cleared when the popup closes: its sink lives in
+    // the owner's store, while the kit detaches and keeps the host-owned tabs.
+    // Freeing the owner must not leave a callback into the released sink.
+    int popupTabCalls, popupTabReleased;
+    auto popupRoot = new Node("frame");
+    auto popupContext = new Context(popupRoot);
+    popupContext.openMenu(popupRoot, [new MenuItem("One", {})]);
+    auto popupTabs = new Node("tabs");
+    popupTabs.add(new Node("label"));
+    popupTabs.setStrs("items", ["One"]);
+    popupTabs.set("current", 0);
+    popupContext.popup(0).add(popupTabs);
+    popupTabs.setTabIcon(captureTabMarkFlag(&popupTabCalls, &popupTabReleased), 16);
+    popupContext.closePopups();
+    check(popupContext.popupCount() == 0, "popup closes with marked tabs");
+    popupRoot.free();
+    GC.collect();
+    auto popupHost = new Node("frame");
+    popupHost.add(popupTabs);
+    auto popupSurvivorContext = new Context(popupHost);
+    auto popupRaster = new Raster(200, 120);
+    popupSurvivorContext.render(popupRaster, true);
+    check(popupTabCalls == 0, "a popup close clears a surviving tabs node's marks");
+    popupRaster.free();
+    popupSurvivorContext.free();
+    popupHost.free();
+    popupTabs.free();
+
     raster.free();
     context.free();
     root.free();

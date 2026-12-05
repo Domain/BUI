@@ -223,9 +223,9 @@ private struct HandlerStore {
     }
 
     /// Move every entry for `root`'s subtree into an empty `target`, without
-    /// searching it: a surviving wrapper's store is cleared before its
-    /// subtree's entries move in, so the two are disjoint. One subtree walk
-    /// plus one link per entry, instead of a search per entry.
+    /// searching it: the two stores are disjoint, so one subtree walk plus one
+    /// link per entry is enough. A target that already holds entries uses
+    /// `takeSubtree` instead, because those entries may collide.
     void takeSubtreeDisjoint(BKNode* root, HandlerStore* target) {
         if (empty) {
             return;
@@ -615,8 +615,16 @@ final class Node {
             if (wrapper is null) {
                 continue;
             }
-            wrapper.store_.drop();
-            store.takeSubtreeDisjoint(child, &wrapper.store_);
+            // Keep whatever the survivor already holds: a mark registered while
+            // it was detached stores its sink here, and the native callback
+            // still points at it. The parent's entries move in beside them;
+            // disjoint stores splice, overlapping ones fall back to adopt().
+            if (wrapper.store_.empty) {
+                store.takeSubtreeDisjoint(child, &wrapper.store_);
+            }
+            else {
+                store.takeSubtree(child, &wrapper.store_);
+            }
         }
     }
 

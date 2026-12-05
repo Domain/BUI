@@ -2086,6 +2086,11 @@ static void free_popup(BKNode *p)
   if (p->cls == &bk_cls_menu || p->cls == &bk_cls_pie) {
     bk_menu_on_close(p);
   }
+  /* The kit detaches host-owned nodes instead of freeing them, so a mark's
+   * native callback can outlive the binding store that holds its sink. The
+   * binding is not told when a popup closes, so clear the callbacks here,
+   * before the popup and its owner can go away. */
+  BK_node_clear_marks(p);
   p->parent = NULL;
   BK_node_free(p);
 }

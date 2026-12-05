@@ -355,9 +355,12 @@ void BK_tabs_set_tab_icon(BKNode *tabs, int size, BKTabMarkFn draw, void *user);
 void BK_tabs_set_tab_close(BKNode *tabs, int size, BKTabMarkFn draw, void *user);
 
 /* Clear the host-drawn marks of `node` and its descendants without calling
- * them and without touching layout. A binding that owns a mark's callback
- * object calls this before the kit frees a subtree whose surviving nodes would
- * otherwise keep a pointer to that object. */
+ * them and without touching layout. This includes host-owned descendants: a
+ * mark's sink lives with its registering wrapper, not necessarily with the node
+ * that draws it, so a surviving node may still point at a sink about to go.
+ * A binding that owns a mark's callback object calls this before the kit frees
+ * such a subtree; the kit does the same when it destroys a popup, whose
+ * host-owned contents survive the close. */
 void BK_node_clear_marks(BKNode *node);
 
 /* Tree items (owned by their host ref; trees retain the refs). */
