@@ -402,7 +402,9 @@ final class Node {
             // reachable until the callback is replaced or the node is freed.
             handlerEpoch_ = nextHandlerEpoch();
             store_.clearHandlers();
-            hasHandlers_ = false;
+            // Keep hasHandlers_ set: the owner's store may still hold this
+            // subtree's attached sink, and a move must migrate it with the
+            // native node. A stale true only costs one extra walk.
             freeing = false;
             return;
         }
