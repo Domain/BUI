@@ -340,6 +340,59 @@ private void testTree() {
     context.render(raster, true);
     check(items == 0 && disclosures == 0, "clearing the pen gives the icons back");
 
+    // The tree's three metrics: a row's height, how far one level steps in, and
+    // the hierarchy lines. They are the layout's, not the painter's, so what
+    // moves is what the kit reports and where it puts the marks.
+    const int unitH = unit();
+    check(rowRect(rowTree, 0)[3] == unitH, "a row is one widget unit tall by default");
+    check(rowRect(rowTree, 1)[1] - rowRect(rowTree, 0)[1] == unitH, "rows are one unit apart");
+
+    rowTree.set("row_h", 24);
+    context.render(raster, true);
+    check(rowRect(rowTree, 0)[3] == 24, "row_h sets the row height");
+    check(rowRect(rowTree, 1)[1] - rowRect(rowTree, 0)[1] == 24, "row_h sets the row pitch");
+    check(rowTree.num("row_h") == 24, "row_h reads back");
+
+    // The indent is what the child's icon sits past the parent's.
+    float fileCx;
+    rowTree.setRowIcon((RowIcon at) {
+        if (at.part == RowIconPart.item && at.item is file) {
+            fileCx = at.cx;
+        }
+    });
+    const int ind0 = cast(int) rowTree.num("indent");
+    context.render(raster, true);
+    const float cxBefore = fileCx;
+    rowTree.set("indent", ind0 + 12);
+    context.render(raster, true);
+    // A child's mark sits two steps past the root's: its own level, then the
+    // column the label starts in.
+    check(cast(int) (fileCx - cxBefore) == 2 * 12, "indent steps the row's marks with the label");
+
+    // The guides are pixels: with them on, one column of the child's row
+    // carries the line; with them off the same frame is the row alone.
+    rowTree.set("indent", 18);
+    rowTree.set("guides", 1);
+    auto guided = new Raster(240, 160);
+    context.render(guided, true);
+    rowTree.set("guides", 0);
+    context.render(raster, true);
+
+    const int[4] childRow = rowRect(rowTree, 1);
+    int guidePixels, minX = 9999, maxX = -1;
+    foreach (i, px; raster.pixels()) {
+        if (px != guided.pixels()[i]) {
+            ++guidePixels;
+            const int gx = cast(int) (i % raster.width());
+            if (gx < minX) minX = gx;
+            if (gx > maxX) maxX = gx;
+        }
+    }
+    check(guidePixels == childRow[3], "guides draw one line, the height of the row");
+    check(minX == childRow[0] + 9 && maxX == minX, "the line stands half a step in");
+    check(rowTree.num("guides") == 0, "guides reads back");
+
+    guided.free();
     raster.free();
     context.free();
     frame.free();
