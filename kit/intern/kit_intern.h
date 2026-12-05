@@ -195,7 +195,7 @@ void bk_text_icon(const BKRect *rect,
                   bool enabled);
 /* The layout bk_text_icon gives its icon and label, for a host that draws the
  * icon itself: the icon's centre x, and the label's first pixel. */
-float bk_text_icon_cx(const BKRect *rect);
+float bk_text_icon_cx(const BKRect *rect, const char *label);
 int bk_text_label_x(const BKRect *rect);
 int bk_icon_size(void);
 void bk_icon(int icon, float cx, float cy, const uchar *color, float alpha, float size);

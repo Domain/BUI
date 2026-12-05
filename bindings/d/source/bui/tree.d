@@ -9,6 +9,7 @@
  */
 module bui.tree;
 
+import bui.context : Context;
 import bui.errors : BuiException;
 import bui.gpu : BuiRaster;
 import bui.internal.refs : ensureRefHooks, refCount;
@@ -242,6 +243,7 @@ alias RowIconHandler = void delegate(RowIcon mark);
 private final class RowIconSink {
     RowIconHandler draw;
     Raster raster;
+    BKNode* node;
 
     private static extern(C) void callback(void* data, const(BKRowIcon)* mark) {
         auto self = cast(RowIconSink) data;
@@ -267,7 +269,15 @@ private final class RowIconSink {
         }
         at.selected = mark.selected != 0;
         at.raster = self.raster;
-        self.draw(at);
+        try {
+            self.draw(at);
+        }
+        catch (Throwable e) {
+            // Never unwind through the kit's frame: check() rethrows for the host.
+            if (auto ctx = Context.contextAt(BK_node_context(self.node))) {
+                ctx.store(e);
+            }
+        }
     }
 }
 
@@ -279,14 +289,21 @@ private final class RowIconSink {
 /// it runs inside the kit's frame.
 void setRowIcon(Node tree, RowIconHandler draw) {
     auto h = handle(tree, "setRowIcon");
+    auto sink = cast(RowIconSink) tree.attachedObject();
     if (draw is null) {
         BK_tree_set_row_icon(h, null, null);
+        tree.attachObject(null);
         return;
     }
-    auto sink = new RowIconSink();
+    // One sink per tree, on the node's owner: re-registering replaces the old
+    // handler instead of keeping every one ever installed alive.
+    if (sink is null) {
+        sink = new RowIconSink();
+        sink.node = h;
+    }
     sink.draw = draw;
     BK_tree_set_row_icon(h, &RowIconSink.callback, cast(void*) sink);
-    tree.keepAlive(sink);
+    tree.attachObject(sink);
 }
 
 private BKNode* handle(Node tree, string operation) {
