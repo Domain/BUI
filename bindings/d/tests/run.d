@@ -392,6 +392,55 @@ private void testTree() {
     check(minX == childRow[0] + 9 && maxX == minX, "the line stands half a step in");
     check(rowTree.num("guides") == 0, "guides reads back");
 
+    // A dimension the window could never show is clamped, and zero resets.
+    rowTree.set("row_h", 1e9);
+    check(rowTree.num("row_h") > 0 && rowTree.num("row_h") <= 65536,
+          "an oversized row height is clamped");
+    rowTree.set("row_h", 0);
+    check(rowTree.num("row_h") == unitH, "a nonpositive row height resets");
+
+    // Re-registering replaces the handler; it never leaves the old one running.
+    int oldCalls, newCalls;
+    rowTree.setRowIcon((RowIcon at) { ++oldCalls; });
+    rowTree.setRowIcon((RowIcon at) { ++newCalls; });
+    context.render(raster, true);
+    check(oldCalls == 0 && newCalls > 0, "a new mark replaces the old handler");
+
+    // In multi-select mode the painted rows are the marked ones, and the host's
+    // mark has to agree with them rather than with the active item.
+    folder.marked(true);
+    file.marked(false);
+    rowTree.set("selmode", 1);
+    bool folderSelected, fileSelected;
+    rowTree.setRowIcon((RowIcon at) {
+        if (at.part == RowIconPart.item && at.item is folder) {
+            folderSelected = at.selected;
+        }
+        if (at.part == RowIconPart.item && at.item is file) {
+            fileSelected = at.selected;
+        }
+    });
+    context.render(raster, true);
+    check(folderSelected && !fileSelected, "a mark reports multi-select state");
+    rowTree.set("selmode", 0);
+
+    // An icon with no label is centred by the kit, and by a host drawing the
+    // same mark through the callback.
+    auto named = new TreeItem("name", iconId("FILE_BLANK"));
+    auto blank = new TreeItem("", iconId("FILE_BLANK"));
+    float namedCx, blankCx;
+    rowTree.setRowIcon((RowIcon at) {
+        if (at.part == RowIconPart.item) {
+            blankCx = at.cx;
+        }
+    });
+    setRoots(rowTree, [named]);
+    context.render(raster, true);
+    namedCx = blankCx;
+    setRoots(rowTree, [blank]);
+    context.render(raster, true);
+    check(blankCx > namedCx + unit(), "an icon-only row centres its mark");
+
     guided.free();
     raster.free();
     context.free();

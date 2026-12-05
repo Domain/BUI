@@ -6,6 +6,7 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -132,8 +133,11 @@ static void rv_scroll_into_view(BKNode *n)
 
 static void rv_measure(BKNode *n, int *rw, int *rh)
 {
+  /* Row heights are bounded, but the requested row count is not ours to pick:
+   * add in 64 bits and saturate rather than wrap a layout dimension. */
+  const long long total = (long long)n->rows * rv_row_h(n) + 2 * rv_pad() + rv_header_h(n);
   *rw = 8 * u();
-  *rh = n->rows * rv_row_h(n) + 2 * rv_pad() + rv_header_h(n);
+  *rh = total > INT_MAX ? INT_MAX : (int)total;
 }
 
 /* Column x positions for multi-column views: column 0 gets the larger share. */
@@ -1078,7 +1082,9 @@ static void tree_row_mark(BKNode *n, BKTreeItem *it, int part, int icon, float c
   mark.cy = cy;
   mark.size = (float)bk_icon_size();
   memcpy(mark.color, color, 4);
-  mark.selected = it == t->selected;
+  /* The row painter highlights marked rows in multi-select mode, so the mark
+   * must call the same row selected or the host's icon disagrees with it. */
+  mark.selected = n->selmode ? (it->marked != 0) : (it == t->selected);
   t->row_icon(t->row_icon_user, &mark);
 }
 
@@ -1110,7 +1116,7 @@ static void tree_draw_row(BKNode *n, int row, const BKRect *r, const uchar color
     /* The kit's metrics, the host's mark: the label keeps its place. */
     BKRect tr = lr;
     if (it->icon) {
-      tree_row_mark(n, it, BK_ROW_ICON_ITEM, it->icon, bk_text_icon_cx(&lr),
+      tree_row_mark(n, it, BK_ROW_ICON_ITEM, it->icon, bk_text_icon_cx(&lr, it->label),
                     lr.ymin + bk_rh(&lr) * 0.5f, color, 1.0f);
       tr.xmin = bk_text_label_x(&lr);
     }
@@ -1277,11 +1283,15 @@ static int tree_context(BKNode *n, BKMenuSpec *items, int max)
  * all three from the widget unit; a host that draws its own chrome (a 24px row,
  * an 18px step, no guides - what a file explorer's rows look like) says so here
  * and the kit keeps doing the layout, the scrolling and the hit tests. */
+/* A row or indent this large is already beyond any window; a 16-bit limit
+ * keeps the view's row arithmetic inside an int however large the request. */
+#define BK_TREE_MAX_METRIC (1 << 16)
+
 static int tree_set_num(BKNode *n, const char *key, double v)
 {
   TreeData *t = TREE(n);
   if (strcmp(key, "row_h") == 0) {
-    const int h = v > 0 ? (int)v : 0;
+    const int h = v <= 0 ? 0 : v > BK_TREE_MAX_METRIC ? BK_TREE_MAX_METRIC : (int)v;
     if (h != t->row_h) {
       t->row_h = h;
       bk_relayout(n);
@@ -1290,7 +1300,7 @@ static int tree_set_num(BKNode *n, const char *key, double v)
     return 1;
   }
   if (strcmp(key, "indent") == 0) {
-    const int ind = v > 0 ? (int)v : 0;
+    const int ind = v <= 0 ? 0 : v > BK_TREE_MAX_METRIC ? BK_TREE_MAX_METRIC : (int)v;
     if (ind != t->indent) {
       t->indent = ind;
       bk_invalidate(n);

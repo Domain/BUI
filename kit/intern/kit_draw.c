@@ -1310,8 +1310,7 @@ void bk_text_icon(const BKRect *rect, const char *s, int icon, const uchar color
   const float is = (float)bk_icon_size();
   const float alpha = enabled ? 1.0f : 0.5f;
   if (!s || !s[0]) {
-    bk_icon(icon, rect->xmin + bk_rw(rect) * 0.5f, rect->ymin + bk_rh(rect) * 0.5f, NULL, alpha,
-            0);
+    bk_icon(icon, bk_text_icon_cx(rect, s), rect->ymin + bk_rh(rect) * 0.5f, NULL, alpha, 0);
     return;
   }
   const float tw = BK_MIN(bk_text_width(s, -1, false), bk_rw(rect) - is - 2.0f * bk_pad());
@@ -1320,26 +1319,33 @@ void bk_text_icon(const BKRect *rect, const char *s, int icon, const uchar color
     ix = rect->xmin + (bk_rw(rect) - (is + 0.25f * u + tw)) * 0.5f;
   }
   else {
-    ix = rect->xmin + 0.2f * u;
+    ix = bk_text_icon_cx(rect, s) - is * 0.5f;
   }
   bk_icon(icon, ix + is * 0.5f, rect->ymin + bk_rh(rect) * 0.5f, NULL, alpha, 0);
   BKRect tr = *rect;
-  tr.xmin = (int)(ix + is + 0.25f * u) - bk_pad();
+  tr.xmin = bk_text_label_x(rect);
   bk_text_in(&tr, s, color, BK_ALIGN_LEFT, false);
 }
 
-/* The same two numbers bk_text_icon lays out with, for a host that draws the
- * icon itself (a tree row's icons): the icon is `bk_icon_size()` square, and
- * the label starts one icon and a quarter unit to its right. */
-float bk_text_icon_cx(const BKRect *rect)
+/* Where bk_text_icon puts an icon with a label: `bk_icon_size()` square, one
+ * icon and a quarter unit before the label. An empty label has no text to sit
+ * beside, so the icon is centred in the rect - the rule the kit itself uses.
+ * One function for both paths, so a host drawing the mark lands in the same
+ * place as the kit would have. */
+static float text_icon_left_cx(const BKRect *rect)
 {
   return rect->xmin + 0.2f * (float)bk_unit() + (float)bk_icon_size() * 0.5f;
+}
+
+float bk_text_icon_cx(const BKRect *rect, const char *label)
+{
+  return label && label[0] ? text_icon_left_cx(rect) : rect->xmin + bk_rw(rect) * 0.5f;
 }
 
 int bk_text_label_x(const BKRect *rect)
 {
   const float u = (float)bk_unit();
-  return (int)(bk_text_icon_cx(rect) + (float)bk_icon_size() * 0.5f + 0.25f * u) - bk_pad();
+  return (int)(text_icon_left_cx(rect) + (float)bk_icon_size() * 0.5f + 0.25f * u) - bk_pad();
 }
 
 /** \} */

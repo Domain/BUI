@@ -75,6 +75,8 @@ struct Strs {
 private struct HandlerSet {
     NodeHandler[] handlers;
     size_t epoch;
+    /// One node-scoped object, e.g. the sink behind a host-drawn mark.
+    Object attached;
 }
 
 private __gshared size_t g_handlerEpoch;
@@ -144,7 +146,27 @@ private struct HandlerStore {
         }
         else {
             entry.set.handlers ~= set.handlers;
+            if (set.attached !is null) {
+                entry.set.attached = set.attached;
+            }
         }
+    }
+
+    /// Replace the one object attached to `node` (a draw sink, not an event
+    /// handler): a new registration releases the old one by overwriting it.
+    void attach(BKNode* node, Object value) {
+        auto entry = find(node);
+        if (entry is null) {
+            first = new HandlerEntry(node, HandlerSet(null, 0, value), first);
+        }
+        else {
+            entry.set.attached = value;
+        }
+    }
+
+    Object attached(BKNode* node) {
+        auto entry = find(node);
+        return entry is null ? null : entry.set.attached;
     }
 
     HandlerSet take(BKNode* node) {
@@ -380,6 +402,10 @@ final class Node {
                 owner.store_.addAll(handle, set);
                 moved = true;
             }
+            if (set.attached !is null) {
+                owner.store_.attach(handle, set.attached);
+                moved = true;
+            }
         }
         if (moved) {
             // The wrappers between this node and its owner now guard a subtree
@@ -415,8 +441,11 @@ final class Node {
                 collected.handlers ~= set.handlers;
                 collected.epoch = set.epoch;
             }
+            if (set.attached !is null) {
+                collected.attached = set.attached;
+            }
         }
-        if (collected.handlers.length) {
+        if (collected.handlers.length || collected.attached !is null) {
             store_.addAll(handle, collected);
         }
     }
@@ -548,6 +577,39 @@ final class Node {
         if (object !is null) {
             keepAlive_ ~= object;
         }
+    }
+
+    /// Keep one object for this node on the topmost D-owned wrapper: the sink
+    /// behind a host-drawn mark goes where an event handler would go, so it
+    /// cannot root an owning ancestor through an attached child, and it moves
+    /// with its owner when the subtree is detached or reparented. Repeating
+    /// this replaces - and releases - the previous object.
+    package void attachObject(Object object) {
+        auto h = handle;
+        if (h is null) {
+            return;
+        }
+        auto owner = handlerOwner();
+        if (owner is null || owner is this) {
+            store_.attach(h, object);
+        }
+        else {
+            owner.store_.attach(h, object);
+        }
+        markHandlerAncestors();
+    }
+
+    /// The object last attached to this node with `attachObject`, if any.
+    package Object attachedObject() {
+        if (handle is null) {
+            return null;
+        }
+        if (auto owner = handlerOwner()) {
+            if (auto value = owner.store_.attached(handle)) {
+                return value;
+            }
+        }
+        return store_.attached(handle);
     }
 
     /// Keep a C string the kit stores without copying (a canvas item's font
