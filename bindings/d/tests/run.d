@@ -629,11 +629,23 @@ private void testTabs() {
     // released sink. The probe runs on its own thread: a dead stack slot on
     // this one would keep the sink alive by itself, and the test would pass
     // with the bug it is meant to catch.
-    tabProbeCalls = 0;
-    tabProbeReleased = 0;
-    tabEpochProbe(&tabProbeCalls, &tabProbeReleased);
+    tabProbeIconCalls = 0;
+    tabProbeCloseCalls = 0;
+    tabProbeIconReleased = 0;
+    tabProbeCloseReleased = 0;
+    tabEpochProbe(&tabProbeIconCalls, &tabProbeIconReleased,
+                  &tabProbeCloseCalls, &tabProbeCloseReleased);
     GC.collect();
-    check(tabProbeReleased == 0, "a handler under another epoch does not release a tab mark");
+    check(tabProbeIconReleased == 0, "a handler under another epoch does not release a tab icon");
+    check(tabProbeCloseReleased == 0, "a handler under another epoch does not release a tab close box");
+    auto epochTabs = g_tabProbeHost.child(0);
+    auto epochContext = new Context(epochTabs);
+    auto epochRaster = new Raster(200, 120);
+    epochContext.render(epochRaster, true);
+    check(tabProbeIconCalls > 0, "a live owner still draws its tab icon under another epoch");
+    check(tabProbeCloseCalls > 0, "a live owner still draws its tab close box under another epoch");
+    epochRaster.free();
+    epochContext.free();
     freeTabProbe();
 
     // The sink lives in the owning ancestor's store, so when the collector
@@ -737,17 +749,25 @@ private __gshared Node g_tabProbeHost;
 
 /// The probe's counters outlive the probe: the sink may be finalized after the
 /// call returns, and a stack slot would be gone by then.
-private __gshared int tabProbeCalls, tabProbeReleased;
+private __gshared int tabProbeIconCalls, tabProbeCloseCalls;
+private __gshared int tabProbeIconReleased, tabProbeCloseReleased;
 
-/// Register a mark and then a handler on a tabs node, and report whether the
-/// mark's sink was released. A thread gives the probe a stack the main
-/// collector no longer scans, so nothing but the owner reaches the sink.
-private void tabEpochProbe(int* calls, int* released) {
+/// Register both marks and then a handler on a tabs node, and report whether
+/// the marks' sinks were released, so the caller can render them with the
+/// owner still alive. A thread gives the probe a stack the main collector no
+/// longer scans, so nothing but the owner reaches the sinks.
+private void tabEpochProbe(int* iconCalls, int* iconReleased, int* closeCalls, int* closeReleased) {
     auto thread = new Thread({
         auto host = new Node("frame");
         auto tabs = new Node("tabs");
         host.add(tabs);
-        tabs.setTabIcon(captureTabMarkFlag(calls, released));
+        auto page = new Node("label");
+        page.set("text", "one");
+        tabs.add(page);
+        tabs.setStrs("items", ["one"]);
+        tabs.set("current", 0);
+        tabs.setTabIcon(captureTabMarkFlag(iconCalls, iconReleased));
+        tabs.setTabClose(captureTabMarkFlag(closeCalls, closeReleased));
         tabs.on((NodeEvent e) { });
         g_tabProbeHost = host;
     });
