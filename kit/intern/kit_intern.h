@@ -193,6 +193,10 @@ void bk_text_icon(const BKRect *rect,
                   const uchar color[4],
                   int align,
                   bool enabled);
+/* The layout bk_text_icon gives its icon and label, for a host that draws the
+ * icon itself: the icon's centre x, and the label's first pixel. */
+float bk_text_icon_cx(const BKRect *rect, const char *label);
+int bk_text_label_x(const BKRect *rect);
 int bk_icon_size(void);
 void bk_icon(int icon, float cx, float cy, const uchar *color, float alpha, float size);
 const float *bk_icon_tint(int icon); /* NULL: use text color */
@@ -650,6 +654,7 @@ typedef struct BKUndo {
 struct BKContext {
   BKNode *root, *header;
   BKHost host;
+  void *user; /* the binding's own pointer (BK_context_set_user): a window host replaces host.data */
   BKNode *hover, *grab, *focus, *modal;
   /* what BK_ime_state last reported: the edited node and the candidate window position */
   struct {

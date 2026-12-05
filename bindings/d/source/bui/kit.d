@@ -702,6 +702,27 @@ int BK_tree_row_count(BKNode* tree);
 BKTreeItem* BK_tree_row(BKNode* tree, int row);
 void BK_tree_row_rect(BKNode* tree, int row, int* r_rect);
 
+/* A row's marks, drawn by the host (see BUI_kit.h). */
+enum BK_ROW_ICON_DISCLOSURE = 0;
+enum BK_ROW_ICON_ITEM = 1;
+
+struct BKRowIcon {
+    const(BKTreeItem)* item;
+    BuiRaster* raster;
+    int part;
+    int icon;
+    float cx;
+    float cy;
+    float size;
+    ubyte[4] color;
+    int selected;
+}
+
+alias BKRowIconFn = extern(C) void function(void* user, const(BKRowIcon)* mark);
+
+void BK_tree_set_row_icon(BKNode* tree, BKRowIconFn draw, void* user);
+void BK_node_clear_marks(BKNode* node);
+
 /* -- menus ----------------------------------------------------------------- */
 void BK_menubutton_set_items(BKNode* button, const(BKMenuSpec)* items, int n);
 void BK_open_menu(BKContext* ctx,
@@ -847,6 +868,9 @@ void BK_set_animations(int enabled);
 BKContext* BK_context_new(BKNode* root);
 void BK_context_free(BKContext* ctx);
 void BK_context_set_host(BKContext* ctx, const(BKHost)* host);
+void* BK_context_host_data(BKContext* ctx);
+void BK_context_set_user(BKContext* ctx, void* user);
+void* BK_context_user(BKContext* ctx);
 void BK_context_set_header(BKContext* ctx, BKNode* header);
 BKNode* BK_context_root(BKContext* ctx);
 
