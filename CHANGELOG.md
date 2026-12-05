@@ -17,7 +17,6 @@ All notable changes to **blenderui** (BUI). The format follows
 - **`calc()` mixing a percentage and a length in a position** (`radial-gradient(at calc(50px + 50%) ...)`, `background-position`, `background-size`) dropped the whole value.
 - Web-platform-tests: **4,924 of 7,135 pass (69.0%)**, from 4,860.
 
-
 ## [0.6.0] - 2026-11-26
 
 ### Added

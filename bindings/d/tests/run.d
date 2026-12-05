@@ -399,12 +399,32 @@ private void testTree() {
     rowTree.set("row_h", 0);
     check(rowTree.num("row_h") == unitH, "a nonpositive row height resets");
 
+    // A NaN is not a number: it resets the metric instead of becoming one.
+    rowTree.set("row_h", double.nan);
+    check(rowTree.num("row_h") == unitH, "a NaN row height resets");
+    rowTree.set("indent", double.nan);
+    check(rowTree.num("indent") > 0, "a NaN indent resets");
+
     // Re-registering replaces the handler; it never leaves the old one running.
     int oldCalls, newCalls;
     rowTree.setRowIcon((RowIcon at) { ++oldCalls; });
     rowTree.setRowIcon((RowIcon at) { ++newCalls; });
     context.render(raster, true);
     check(oldCalls == 0 && newCalls > 0, "a new mark replaces the old handler");
+
+    // The mark's sink belongs to the node, not to a handler's lifetime: a
+    // handler registered under a different epoch replaces the entry's
+    // handlers, and it must not drop the sink - or the kit would draw into a
+    // released sink. The probe runs on its own thread: a dead stack slot on
+    // this one would keep the sink alive by itself, and the test would pass
+    // with the bug it is meant to catch.
+    int afterOn, released;
+    released = 0;
+    markEpochProbe(&afterOn, &released);
+    GC.collect();
+    check(afterOn == 0, "the probe tree has no rows of its own");
+    check(released == 0, "a handler under another epoch does not release a mark");
+    freeMarkProbe();
 
     // In multi-select mode the painted rows are the marked ones, and the host's
     // mark has to agree with them rather than with the active item.
@@ -1679,4 +1699,55 @@ void testScreen() {
     areaContext.render(new Raster(600, 400), true);
     check(side.rect[2] == 200, "the sidebar is 200 px");
     writeln("screen: ok");
+}
+
+/// A probe for a mark's sink: its destructor reports that the handler which
+/// owned it was released, so the caller can see a lost sink.
+private final class MarkFlag {
+    int* released;
+    int ticks;
+    this(int* released) {
+        this.released = released;
+    }
+    ~this() {
+        ++*released;
+    }
+}
+
+/// A mark handler that owns a flag nothing else reaches: the flag is
+/// released only when the handler is, so the collector reports a lost sink.
+private RowIconHandler captureMarkFlag(int* calls, int* released) {
+    auto flag = new MarkFlag(released);
+    return (RowIcon at) {
+        ++*calls;
+        flag.ticks = flag.ticks; /* keep the flag alive in the closure */
+    };
+}
+
+/// A host that outlives the probe thread, so the tree's owner keeps the
+/// mark's sink: in the fixed binding the sink stays attached to the owner,
+/// and in the broken one the handler's epoch drops it.
+private __gshared Node g_markProbeHost;
+
+/// Register a mark and then a handler on a tree, and report whether the
+/// mark's sink was released. A thread gives the probe a stack the main
+/// collector no longer scans, so nothing but the owner reaches the sink.
+private void markEpochProbe(int* calls, int* released) {
+    auto thread = new Thread({
+        auto host = new Node("frame");
+        auto tree = new Node("tree");
+        host.add(tree);
+        tree.setRowIcon(captureMarkFlag(calls, released));
+        tree.on((NodeEvent e) { });
+        g_markProbeHost = host;
+    });
+    thread.start();
+    thread.join();
+}
+
+private void freeMarkProbe() {
+    if (g_markProbeHost !is null) {
+        g_markProbeHost.free();
+        g_markProbeHost = null;
+    }
 }

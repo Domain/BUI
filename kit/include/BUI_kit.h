@@ -906,6 +906,10 @@ void BK_set_animations(int enabled); /* also animated images (off: reduced motio
 BKContext *BK_context_new(BKNode *root);
 void BK_context_free(BKContext *ctx);
 void BK_context_set_host(BKContext *ctx, const BKHost *host);
+/* The host object this context was given (BKHost.data), or NULL after the host
+ * detached. A host that draws its own widgets into the kit finds its own
+ * object back this way: the kit calls back with no other handle. */
+void *BK_context_host_data(BKContext *ctx);
 void BK_context_set_header(BKContext *ctx, BKNode *header); /* fixed top bar */
 BKNode *BK_context_root(BKContext *ctx);
 

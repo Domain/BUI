@@ -75,8 +75,6 @@ struct Strs {
 private struct HandlerSet {
     NodeHandler[] handlers;
     size_t epoch;
-    /// One node-scoped object, e.g. the sink behind a host-drawn mark.
-    Object attached;
 }
 
 private __gshared size_t g_handlerEpoch;
@@ -88,6 +86,10 @@ private size_t nextHandlerEpoch() {
 private struct HandlerEntry {
     BKNode* node;
     HandlerSet set;
+    /// One node-scoped object, e.g. the sink behind a host-drawn mark. It
+    /// lives on the entry, not on the handler set: a new epoch replaces the
+    /// handlers, and the sink belongs to the node, so it must survive that.
+    Object attached;
     HandlerEntry* next;
 }
 
@@ -126,9 +128,11 @@ private struct HandlerStore {
     void add(BKNode* node, NodeHandler handler, size_t epoch) {
         auto entry = find(node);
         if (entry is null) {
-            first = new HandlerEntry(node, HandlerSet([handler], epoch), first);
+            first = new HandlerEntry(node, HandlerSet([handler], epoch), null, first);
         }
         else if (entry.set.epoch != epoch) {
+            // A new epoch replaces the handlers, but the attached object
+            // belongs to the node: the kit still draws into it, so it stays.
             entry.set = HandlerSet([handler], epoch);
         }
         else {
@@ -136,20 +140,31 @@ private struct HandlerStore {
         }
     }
 
-    void addAll(BKNode* node, HandlerSet set) {
-        auto entry = find(node);
+    /// Take `entry` over from another store. It is a pointer move, so the
+    /// handler closures and the attached object are not copied, and a store
+    /// that already holds an entry for the same node takes them over, so a
+    /// node is never listed twice.
+    void adopt(HandlerEntry* entry) {
         if (entry is null) {
-            first = new HandlerEntry(node, set, first);
+            return;
         }
-        else if (entry.set.epoch != set.epoch) {
-            entry.set = set;
-        }
-        else {
-            entry.set.handlers ~= set.handlers;
-            if (set.attached !is null) {
-                entry.set.attached = set.attached;
+        auto existing = find(entry.node);
+        if (existing !is null) {
+            if (entry.set.handlers.length) {
+                if (existing.set.epoch != entry.set.epoch) {
+                    existing.set = entry.set;
+                }
+                else {
+                    existing.set.handlers ~= entry.set.handlers;
+                }
             }
+            if (entry.attached !is null) {
+                existing.attached = entry.attached;
+            }
+            return;
         }
+        entry.next = first;
+        first = entry;
     }
 
     /// Replace the one object attached to `node` (a draw sink, not an event
@@ -157,27 +172,31 @@ private struct HandlerStore {
     void attach(BKNode* node, Object value) {
         auto entry = find(node);
         if (entry is null) {
-            first = new HandlerEntry(node, HandlerSet(null, 0, value), first);
+            first = new HandlerEntry(node, HandlerSet.init, value, first);
         }
         else {
-            entry.set.attached = value;
+            entry.attached = value;
         }
     }
 
     Object attached(BKNode* node) {
         auto entry = find(node);
-        return entry is null ? null : entry.set.attached;
+        return entry is null ? null : entry.attached;
     }
 
-    HandlerSet take(BKNode* node) {
+    /// Take the entry for `node` out of this store, or null when it has none.
+    /// The entry travels as a pointer: its handlers and its attached object
+    /// stay with it.
+    HandlerEntry* take(BKNode* node) {
         for (auto p = &first; *p !is null; p = &(*p).next) {
             if ((*p).node is node) {
                 auto entry = *p;
                 *p = entry.next;
-                return entry.set;
+                entry.next = null;
+                return entry;
             }
         }
-        return HandlerSet.init;
+        return null;
     }
 
     HandlerSet get(BKNode* node) {
@@ -187,15 +206,7 @@ private struct HandlerStore {
 
     /// Move the entry for `node`, if there is one, into `target`.
     private void moveEntry(BKNode* node, HandlerStore* target) {
-        for (auto p = &first; *p !is null; p = &(*p).next) {
-            if ((*p).node is node) {
-                auto entry = *p;
-                *p = entry.next;
-                entry.next = target.first;
-                target.first = entry;
-                return;
-            }
-        }
+        target.adopt(take(node));
     }
 
     /// Move every entry for `root`'s subtree into `target`, walking the native
@@ -397,15 +408,17 @@ final class Node {
             if (wrapper is null) {
                 continue;
             }
-            auto set = wrapper.store_.take(handle);
-            if (set.handlers.length && set.epoch == handlerEpoch_) {
-                owner.store_.addAll(handle, set);
-                moved = true;
+            auto entry = wrapper.store_.take(handle);
+            if (entry is null) {
+                continue;
             }
-            if (set.attached !is null) {
-                owner.store_.attach(handle, set.attached);
-                moved = true;
+            // Handlers of an older epoch are stale, but the attached object
+            // is not: it belongs to the node, so it moves with the entry.
+            if (!(entry.set.handlers.length && entry.set.epoch == handlerEpoch_)) {
+                entry.set = HandlerSet.init;
             }
+            owner.store_.adopt(entry);
+            moved = true;
         }
         if (moved) {
             // The wrappers between this node and its owner now guard a subtree
@@ -430,23 +443,21 @@ final class Node {
         if (handle is null) {
             return;
         }
-        HandlerSet collected;
         for (auto h = handle; h !is null; h = BK_node_parent(h)) {
             auto wrapper = wrapperAt(h);
             if (wrapper is null) {
                 continue;
             }
-            auto set = wrapper.store_.take(handle);
-            if (set.handlers.length && set.epoch == handlerEpoch_) {
-                collected.handlers ~= set.handlers;
-                collected.epoch = set.epoch;
+            auto entry = wrapper.store_.take(handle);
+            if (entry is null) {
+                continue;
             }
-            if (set.attached !is null) {
-                collected.attached = set.attached;
+            // Handlers of an older epoch are stale; the attached object is
+            // not: it belongs to the node, not to a handler.
+            if (!(entry.set.handlers.length && entry.set.epoch == handlerEpoch_)) {
+                entry.set = HandlerSet.init;
             }
-        }
-        if (collected.handlers.length || collected.attached !is null) {
-            store_.addAll(handle, collected);
+            store_.adopt(entry);
         }
     }
 

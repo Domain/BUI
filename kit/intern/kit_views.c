@@ -1287,11 +1287,26 @@ static int tree_context(BKNode *n, BKMenuSpec *items, int max)
  * keeps the view's row arithmetic inside an int however large the request. */
 #define BK_TREE_MAX_METRIC (1 << 16)
 
+/* A metric the host set: positive values are taken (clamped to what the view
+ * can lay out), anything else restores the default. A NaN fails every
+ * comparison, so it lands in the reset branch too - casting one to an int is
+ * undefined behaviour. */
+static int tree_metric(double v)
+{
+  if (!(v > 0.0)) {
+    return 0;
+  }
+  if (v > (double)BK_TREE_MAX_METRIC) {
+    return BK_TREE_MAX_METRIC;
+  }
+  return (int)v;
+}
+
 static int tree_set_num(BKNode *n, const char *key, double v)
 {
   TreeData *t = TREE(n);
   if (strcmp(key, "row_h") == 0) {
-    const int h = v <= 0 ? 0 : v > BK_TREE_MAX_METRIC ? BK_TREE_MAX_METRIC : (int)v;
+    const int h = tree_metric(v);
     if (h != t->row_h) {
       t->row_h = h;
       bk_relayout(n);
@@ -1300,7 +1315,7 @@ static int tree_set_num(BKNode *n, const char *key, double v)
     return 1;
   }
   if (strcmp(key, "indent") == 0) {
-    const int ind = v <= 0 ? 0 : v > BK_TREE_MAX_METRIC ? BK_TREE_MAX_METRIC : (int)v;
+    const int ind = tree_metric(v);
     if (ind != t->indent) {
       t->indent = ind;
       bk_invalidate(n);

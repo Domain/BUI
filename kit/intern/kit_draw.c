@@ -1299,6 +1299,16 @@ float bk_content_width(const char *s, int icon, bool bold)
   return w;
 }
 
+/* Where bk_text_icon puts an icon with a label: `bk_icon_size()` square, one
+ * icon and a quarter unit before the label. An empty label has no text to sit
+ * beside, so the icon is centred in the rect - the rule the kit itself uses.
+ * One function for both paths, so a host drawing the mark lands in the same
+ * place as the kit would have. */
+static float text_icon_left_cx(const BKRect *rect)
+{
+  return rect->xmin + 0.2f * (float)bk_unit() + (float)bk_icon_size() * 0.5f;
+}
+
 void bk_text_icon(const BKRect *rect, const char *s, int icon, const uchar color[4], int align,
                   bool enabled)
 {
@@ -1319,22 +1329,14 @@ void bk_text_icon(const BKRect *rect, const char *s, int icon, const uchar color
     ix = rect->xmin + (bk_rw(rect) - (is + 0.25f * u + tw)) * 0.5f;
   }
   else {
-    ix = bk_text_icon_cx(rect, s) - is * 0.5f;
+    ix = text_icon_left_cx(rect) - is * 0.5f;
   }
   bk_icon(icon, ix + is * 0.5f, rect->ymin + bk_rh(rect) * 0.5f, NULL, alpha, 0);
   BKRect tr = *rect;
-  tr.xmin = bk_text_label_x(rect);
+  /* The label follows the icon it belongs to: a centred icon has its label
+   * beside it, not at the left edge of the rect. */
+  tr.xmin = (int)(ix + is + 0.25f * u) - bk_pad();
   bk_text_in(&tr, s, color, BK_ALIGN_LEFT, false);
-}
-
-/* Where bk_text_icon puts an icon with a label: `bk_icon_size()` square, one
- * icon and a quarter unit before the label. An empty label has no text to sit
- * beside, so the icon is centred in the rect - the rule the kit itself uses.
- * One function for both paths, so a host drawing the mark lands in the same
- * place as the kit would have. */
-static float text_icon_left_cx(const BKRect *rect)
-{
-  return rect->xmin + 0.2f * (float)bk_unit() + (float)bk_icon_size() * 0.5f;
 }
 
 float bk_text_icon_cx(const BKRect *rect, const char *label)
