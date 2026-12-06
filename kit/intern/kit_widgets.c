@@ -944,6 +944,9 @@ typedef struct TabMarks {
   BKTabMarkFn close;
   void *close_user;
   int close_w;
+  /* How far the strip is scrolled: a window with more tabs than width shows
+   * the ones around the current page, and the wheel moves the rest into view. */
+  int scroll;
 } TabMarks;
 
 #define TABS_MARKS(n) ((TabMarks *)(n)->ext)
@@ -971,6 +974,23 @@ static void tabs_free(BKNode *n)
 {
   free(n->ext);
   n->ext = NULL;
+}
+
+/* The strip's scroll offset lives with the marks, but a host that never asked
+ * for a mark still needs one to scroll. Read zero without allocating; create
+ * the record only when the strip actually moves. */
+static int tabs_scroll(const BKNode *n)
+{
+  const TabMarks *m = TABS_MARKS(n);
+  return m ? m->scroll : 0;
+}
+
+static void tabs_scroll_set(BKNode *n, int scroll)
+{
+  TabMarks *m = tabs_marks(n, true);
+  if (m) {
+    m->scroll = scroll;
+  }
 }
 
 void bk_tabs_clear_marks(BKNode *n)
@@ -1070,14 +1090,50 @@ static void tab_geom_at(BKNode *n, int i, int x, TabBox *b)
   }
 }
 
-/* Where tab `i` is: walk the widths before it, then its own parts. */
+/* Where tab `i` is: walk the widths before it, then its own parts. The strip
+ * scrolls under a fixed window: every box moves by the same offset. */
 static void tab_geom(BKNode *n, int i, TabBox *b)
 {
-  int x = n->x;
+  int x = n->x - tabs_scroll(n);
   for (int k = 0; k < n->items.n && k < i; k++) {
     x += tab_width(n, k) + 2;
   }
   tab_geom_at(n, i, x, b);
+}
+
+/* The whole strip's width: the tabs and the 2px gap after each. */
+static int tabs_total_w(BKNode *n)
+{
+  int w = 0;
+  for (int k = 0; k < n->items.n; k++) {
+    w += tab_width(n, k) + 2;
+  }
+  return w;
+}
+
+/* The furthest the strip can move before its last tab reaches the right edge. */
+static int tabs_max_scroll(BKNode *n)
+{
+  return BK_MAX(0, tabs_total_w(n) - n->w);
+}
+
+/* Keep the current tab inside the window: a tab opened at the far end, or one
+ * whose neighbours grew, must not be selected off-screen. */
+static void tabs_reveal(BKNode *n)
+{
+  if (n->current < 0 || n->current >= n->items.n) {
+    return;
+  }
+  TabBox b;
+  tab_geom(n, n->current, &b);
+  int s = tabs_scroll(n);
+  if (b.x < n->x) {
+    s -= n->x - b.x;
+  }
+  else if (b.x + b.w > n->x + n->w) {
+    s += b.x + b.w - (n->x + n->w);
+  }
+  tabs_scroll_set(n, BK_CLAMP(s, 0, tabs_max_scroll(n)));
 }
 
 static void tabs_measure(BKNode *n, int *rw, int *rh)
@@ -1099,6 +1155,9 @@ static void tabs_measure(BKNode *n, int *rw, int *rh)
 static void tabs_arrange(BKNode *n)
 {
   const int th = tab_h(n);
+  /* A resize, or a tab closing under a scrolled strip, can leave the current
+   * page outside the window; arrange is where every relayout passes through. */
+  tabs_reveal(n);
   for (int i = 0; i < n->nkids; i++) {
     BKNode *c = n->kids[i];
     if (i == n->current) {
@@ -1113,8 +1172,8 @@ static void tabs_arrange(BKNode *n)
 
 static int tabs_tab_at(BKNode *n, int x, int y)
 {
-  if (y >= n->y + tab_h(n)) {
-    return -1;
+  if (y >= n->y + tab_h(n) || x < n->x || x >= n->x + n->w) {
+    return -1; /* a tab scrolled out of the window is not under the pointer */
   }
   for (int i = 0; i < n->items.n; i++) {
     TabBox b;
@@ -1144,10 +1203,10 @@ static int tabs_close_at(BKNode *n, int x, int y)
    * a close. */
   const int size = m->close_w;
   const int my = tab_mark_y(n, size);
-  if (y < my - 2 || y >= my + size + 2) {
+  if (y < my - 2 || y >= my + size + 2 || x < n->x || x >= n->x + n->w) {
     return -1;
   }
-  for (int i = 0, left = n->x; i < n->items.n; i++) {
+  for (int i = 0, left = n->x - tabs_scroll(n); i < n->items.n; i++) {
     TabBox b;
     tab_geom_at(n, i, left, &b);
     if (b.has_close && x >= b.close_x - 2 && x < b.close_x + size + 2) {
@@ -1200,6 +1259,19 @@ static int tabs_wheel(BKNode *n, BKEvent *e)
 {
   if (EV_CTRL(e)) {
     tabs_select(n, n->current - (e->delta > 0 ? 1 : -1));
+    return 1;
+  }
+  /* More tabs than width: the wheel walks the strip, the way a browser's tab
+   * bar does, instead of falling through to the page below. */
+  const int max = tabs_max_scroll(n);
+  if (max > 0) {
+    /* A notch is a tab's height of travel: enough to walk a long strip, and
+     * small enough to stop on the tab the pointer is aiming at. */
+    const int s = BK_CLAMP(tabs_scroll(n) - e->delta * 3 * tab_h(n), 0, max);
+    if (s != tabs_scroll(n)) {
+      tabs_scroll_set(n, s);
+      bk_invalidate(n);
+    }
     return 1;
   }
   return 0;

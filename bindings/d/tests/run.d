@@ -714,6 +714,47 @@ private void testTabs() {
     popupHost.free();
     popupTabs.free();
 
+    // More tabs than the strip is wide: the current one must be brought inside
+    // the window on both ends, and the ones beyond the window stay there (the
+    // strip scrolls under the pointer instead of painting past its edge).
+    auto narrowRoot = new Node("frame");
+    auto narrow = new Node("tabs");
+    narrow.pack("fill", 1);
+    narrowRoot.add(narrow);
+    for (int i = 0; i < 8; ++i) {
+        narrow.add(new Node("label"));
+    }
+    narrow.setStrs("items", ["a long tab name one", "a long tab name two",
+                             "a long tab name three", "a long tab name four",
+                             "a long tab name five", "a long tab name six",
+                             "a long tab name seven", "a long tab name eight"]);
+    narrow.set("current", 7);
+    auto narrowContext = new Context(narrowRoot);
+    auto narrowRaster = new Raster(320, 120);
+    float firstX, lastX;
+    narrow.setTabIcon((TabMark at) {
+        if (at.index == 0) {
+            firstX = at.x;
+        }
+        if (at.index == 7) {
+            lastX = at.x;
+        }
+    }, 16);
+    narrowContext.render(narrowRaster, true);
+    const auto box = narrow.rect();
+    check(lastX >= box[0] && lastX + 16 <= box[0] + box[2],
+          "the last tab is scrolled into the window");
+    check(firstX < box[0], "the first tab is off the left edge");
+
+    narrow.set("current", 0);
+    narrowContext.render(narrowRaster, true);
+    check(firstX >= box[0] && firstX < box[0] + 40,
+          "the first tab returns to the left edge");
+    check(lastX + 16 > box[0] + box[2], "the last tab is off the right edge");
+    narrowRaster.free();
+    narrowContext.free();
+    narrowRoot.free();
+
     raster.free();
     context.free();
     root.free();
