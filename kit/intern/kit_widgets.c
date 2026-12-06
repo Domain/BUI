@@ -1122,10 +1122,13 @@ static int tabs_total_w(BKNode *n)
   return w;
 }
 
-/* The furthest the strip can move before its last tab reaches the right edge. */
+/* The furthest the strip can move before its last tab reaches the right edge.
+ * `tabs_total_w` counts the 2px gap after every tab, and the strip has no gap
+ * after its last one - counting it left two pixels of scroll that moved nothing
+ * and kept the right arrow looking live at the end of the list. */
 static int tabs_max_scroll(BKNode *n)
 {
-  return BK_MAX(0, tabs_total_w(n) - (n->w - 2 * tabs_arrow_w(n)));
+  return BK_MAX(0, tabs_total_w(n) - 2 - (n->w - 2 * tabs_arrow_w(n)));
 }
 
 /* Keep the current tab inside the window: a tab opened at the far end, or one
@@ -1348,31 +1351,55 @@ static void tab_mark(BKNode *n, const TabMarks *m, bool icon, int i, int x, bool
   fn(icon ? m->icon_user : m->close_user, &mark);
 }
 
-/* One arrow at a strip's end: a chevron, dim where it would not move, lit
- * under the pointer. */
+/* One arrow at a strip's end.
+ *
+ * A chevron on a 24-unit grid with a 1.6-unit stroke - the weight the marks
+ * around it are drawn at, so the arrow belongs to the strip instead of
+ * shouting over it. The first cut scaled with the header (`0.2 * tab_h`) and
+ * took a two pixel pen: four times the ink of the X beside it, which read as a
+ * second, louder icon set.
+ *
+ * The size is in pixels, not in widget units, because the stroke is the thing
+ * that has to land on a device pixel: at 16px the 1.6-unit pen is a hair over
+ * one pixel, the same as the tab's X. The glyph dims when the strip has
+ * nowhere left to go - this comment always claimed it did, but the alpha was a
+ * constant - so the end of the list shows before the press does nothing. Under
+ * the pointer, and only while there is somewhere to go, it takes the current
+ * tab's ink. */
 static void tab_scroll_arrow(BKNode *n, bool right)
 {
-  const int arrow = tabs_arrow_w(n);
-  if (!arrow) {
+  const int box = tabs_arrow_w(n);
+  if (!box) {
     return;
   }
-  const int th = tab_h(n);
-  const bool hot = n->hot == (right ? TABS_ARROW_RIGHT : TABS_ARROW_LEFT);
-  const float cx = right ? n->x + n->w - arrow * 0.5f : n->x + arrow * 0.5f;
-  const float cy = n->y + 2 + (th - 2) * 0.5f;
+  const bool more = right ? tabs_scroll(n) < tabs_max_scroll(n) : tabs_scroll(n) > 0;
+  const bool hot = more && n->hot == (right ? TABS_ARROW_RIGHT : TABS_ARROW_LEFT);
+  const float cx = right ? n->x + n->w - box * 0.5f : n->x + box * 0.5f;
+  const float cy = n->y + 2 + (tab_h(n) - 2) * 0.5f;
   float c[4];
   bk_rgba(hot ? bk_theme.tab.text_sel : bk_theme.tab.text, c);
-  c[3] *= 0.85f;
-  const float s = arrow * 0.2f;
-  const float lw = BK_MAX(1.4f, 0.09f * u());
-  if (right) {
-    bk_line(cx - s, cy - s, cx + s, cy, c, lw);
-    bk_line(cx + s, cy, cx - s, cy + s, c, lw);
+  if (!more) {
+    c[3] *= 0.35f;
   }
-  else {
-    bk_line(cx + s, cy - s, cx - s, cy, c, lw);
-    bk_line(cx - s, cy, cx + s, cy + s, c, lw);
+  /* A hovered arrow lifts the way a hovered tab does - the same colour, the
+   * same radius - so the strip has one hover language, not two. */
+  if (hot) {
+    float bg[4];
+    bk_rgba(bk_theme.tab.inner_sel, bg);
+    const float side = 22.0f;
+    const float r = BK_MAX(3.0f, bk_widget_radius(&bk_theme.tab));
+    bk_roundbox(cx - side * 0.5f, cy - side * 0.5f, side, side, r, CNR_ALL, bg);
   }
+  const float size = 16.0f;
+  const float k = size / 24.0f;
+  const float lw = BK_MAX(1.0f, 1.6f * k);
+  const float ox = cx - size * 0.5f, oy = cy - size * 0.5f;
+  /* The two ends sit at x 9 and 15 and the point at 12, y from 6 to 18: the
+   * proportions of every chevron the shell draws. */
+  const float near = right ? 9.0f : 15.0f;
+  const float tip = right ? 15.0f : 9.0f;
+  bk_line(ox + near * k, oy + 6.0f * k, ox + tip * k, oy + 12.0f * k, c, lw);
+  bk_line(ox + tip * k, oy + 12.0f * k, ox + near * k, oy + 18.0f * k, c, lw);
 }
 
 static void tabs_draw_strip(BKNode *n)
