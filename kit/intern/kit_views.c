@@ -1082,6 +1082,9 @@ static void tree_row_mark(BKNode *n, BKTreeItem *it, int part, int icon, float c
   mark.cy = cy;
   mark.size = (float)bk_icon_size();
   memcpy(mark.color, color, 4);
+  /* bk_icon applies `alpha` to the ink it is given; the host's pen gets the
+   * same effective color, or the disclosure would draw at full strength. */
+  mark.color[3] = (uchar)lroundf(mark.color[3] * alpha);
   /* The row painter highlights marked rows in multi-select mode, so the mark
    * must call the same row selected or the host's icon disagrees with it. */
   mark.selected = n->selmode ? (it->marked != 0) : (it == t->selected);
@@ -1409,6 +1412,15 @@ void BK_tree_set_row_icon(BKNode *n, BKRowIconFn draw, void *user)
   t->row_icon = draw;
   t->row_icon_user = user;
   bk_invalidate(n);
+}
+
+void bk_tree_clear_marks(BKNode *n)
+{
+  if (n->cls == &bk_cls_tree) {
+    TreeData *t = TREE(n);
+    t->row_icon = NULL;
+    t->row_icon_user = NULL;
+  }
 }
 
 /* Toggle columns are configured through the "icons" strings property:

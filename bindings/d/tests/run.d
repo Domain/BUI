@@ -424,13 +424,28 @@ private void testTree() {
     // released sink. The probe runs on its own thread: a dead stack slot on
     // this one would keep the sink alive by itself, and the test would pass
     // with the bug it is meant to catch.
-    int afterOn, released;
-    released = 0;
-    markEpochProbe(&afterOn, &released);
+    markProbeCalls = 0;
+    markProbeReleased = 0;
+    markEpochProbe(&markProbeCalls, &markProbeReleased);
     GC.collect();
-    check(afterOn == 0, "the probe tree has no rows of its own");
-    check(released == 0, "a handler under another epoch does not release a mark");
+    check(markProbeCalls == 0, "the probe tree has no rows of its own");
+    check(markProbeReleased == 0, "a handler under another epoch does not release a mark");
     freeMarkProbe();
+
+    // The sink lives in the owning ancestor's store, so when the collector
+    // takes that ancestor it must also take the native callbacks: a surviving
+    // tree must not draw into the released sink.
+    int staleMarkCalls;
+    auto markSurvivor = collectedMarkProbe(&staleMarkCalls);
+    GC.collect();
+    new Node("frame").free(); // frees what the collection queued
+    auto markContext = new Context(markSurvivor);
+    auto markRaster = new Raster(160, 120);
+    markContext.render(markRaster, true);
+    check(staleMarkCalls == 0, "a collected owner clears its surviving tree's marks");
+    markRaster.free();
+    markContext.free();
+    markSurvivor.free();
 
     // In multi-select mode the painted rows are the marked ones, and the host's
     // mark has to agree with them rather than with the active item.
@@ -614,12 +629,140 @@ private void testTabs() {
     // released sink. The probe runs on its own thread: a dead stack slot on
     // this one would keep the sink alive by itself, and the test would pass
     // with the bug it is meant to catch.
-    int afterOn, released;
-    released = 0;
-    tabEpochProbe(&afterOn, &released);
+    tabProbeIconCalls = 0;
+    tabProbeCloseCalls = 0;
+    tabProbeIconReleased = 0;
+    tabProbeCloseReleased = 0;
+    tabEpochProbe(&tabProbeIconCalls, &tabProbeIconReleased,
+                  &tabProbeCloseCalls, &tabProbeCloseReleased);
     GC.collect();
-    check(released == 0, "a handler under another epoch does not release a tab mark");
+    check(tabProbeIconReleased == 0, "a handler under another epoch does not release a tab icon");
+    check(tabProbeCloseReleased == 0, "a handler under another epoch does not release a tab close box");
+    auto epochTabs = g_tabProbeHost.child(0);
+    auto epochContext = new Context(epochTabs);
+    auto epochRaster = new Raster(200, 120);
+    epochContext.render(epochRaster, true);
+    check(tabProbeIconCalls > 0, "a live owner still draws its tab icon under another epoch");
+    check(tabProbeCloseCalls > 0, "a live owner still draws its tab close box under another epoch");
+    epochRaster.free();
+    epochContext.free();
     freeTabProbe();
+
+    // The sink lives in the owning ancestor's store, so when the collector
+    // takes that ancestor it must also take the native callbacks: a surviving
+    // tabs node must not draw into the released sink.
+    int staleTabIconCalls, staleTabCloseCalls;
+    auto tabSurvivor = collectedTabMarkProbe(&staleTabIconCalls, &staleTabCloseCalls);
+    GC.collect();
+    new Node("frame").free(); // frees what the collection queued
+    auto tabContext = new Context(tabSurvivor);
+    auto tabRaster = new Raster(200, 120);
+    tabContext.render(tabRaster, true);
+    check(staleTabIconCalls == 0, "a collected owner clears its surviving tabs icon");
+    check(staleTabCloseCalls == 0, "a collected owner clears its surviving tabs close box");
+    tabRaster.free();
+    tabContext.free();
+    tabSurvivor.free();
+
+    // A survivor's own store keeps its marks when the parent is freed: a raw
+    // BK_node_add skips the D wrapper's handler moves, so the sinks stay on the
+    // detached tabs node, and the parent's handoff must not drop them.
+    int rawTabCalls, rawTabReleased;
+    auto rawParent = new Node("frame");
+    auto rawTabs = new Node("tabs");
+    rawTabs.add(new Node("label"));
+    rawTabs.setStrs("items", ["One"]);
+    rawTabs.set("current", 0);
+    rawTabs.setTabIcon(captureTabMarkFlag(&rawTabCalls, &rawTabReleased), 16);
+    rawParent.on((NodeEvent e) { });
+    check(BK_node_add(rawParent.handle, rawTabs.handle, -1) == 1, "raw tabs add");
+    rawParent.free();
+    GC.collect();
+    auto rawContext = new Context(rawTabs);
+    auto rawRaster = new Raster(200, 120);
+    rawContext.render(rawRaster, true);
+    check(rawTabCalls > 0, "a survivor's own tab mark sink survives the parent's free");
+    rawRaster.free();
+    rawContext.free();
+    rawTabs.free();
+
+    // A mark inside a popup is cleared when the popup closes: its sink lives in
+    // the owner's store, while the kit detaches and keeps the host-owned tabs.
+    // Freeing the owner must not leave a callback into the released sink.
+    int popupTabCalls, popupTabReleased;
+    auto popupRoot = new Node("frame");
+    auto popupContext = new Context(popupRoot);
+    popupContext.openMenu(popupRoot, [new MenuItem("One", {})]);
+    auto popupTabs = new Node("tabs");
+    popupTabs.add(new Node("label"));
+    popupTabs.setStrs("items", ["One"]);
+    popupTabs.set("current", 0);
+    popupContext.popup(0).add(popupTabs);
+    popupTabs.setTabIcon(captureTabMarkFlag(&popupTabCalls, &popupTabReleased), 16);
+    popupContext.closePopups();
+    check(popupContext.popupCount() == 0, "popup closes with marked tabs");
+    popupRoot.free();
+    GC.collect();
+    auto popupHost = new Node("frame");
+    popupHost.add(popupTabs);
+    auto popupSurvivorContext = new Context(popupHost);
+    auto popupRaster = new Raster(200, 120);
+    popupSurvivorContext.render(popupRaster, true);
+    check(popupTabCalls == 0, "a popup close clears a surviving tabs node's marks");
+    popupRaster.free();
+    popupSurvivorContext.free();
+    popupHost.free();
+    popupTabs.free();
+
+    // More tabs than the strip is wide: the current one must be brought inside
+    // the window on both ends, and the ones beyond the window stay there (the
+    // strip scrolls under the pointer instead of painting past its edge).
+    auto narrowRoot = new Node("frame");
+    auto narrow = new Node("tabs");
+    narrow.pack("fill", 1);
+    narrowRoot.add(narrow);
+    for (int i = 0; i < 8; ++i) {
+        narrow.add(new Node("label"));
+    }
+    narrow.setStrs("items", ["a long tab name one", "a long tab name two",
+                             "a long tab name three", "a long tab name four",
+                             "a long tab name five", "a long tab name six",
+                             "a long tab name seven", "a long tab name eight"]);
+    narrow.set("current", 7);
+    auto narrowContext = new Context(narrowRoot);
+    auto narrowRaster = new Raster(320, 120);
+    float firstX, lastX;
+    narrow.setTabIcon((TabMark at) {
+        if (at.index == 0) {
+            firstX = at.x;
+        }
+        if (at.index == 7) {
+            lastX = at.x;
+        }
+    }, 16);
+    narrowContext.render(narrowRaster, true);
+    const auto box = narrow.rect();
+    check(lastX >= box[0] && lastX + 16 <= box[0] + box[2],
+          "the last tab is scrolled into the window");
+    check(firstX < box[0], "the first tab is off the left edge");
+
+    // The arrow at the left edge walks the strip towards its first tabs, and a
+    // press in it is not a tab selection.
+    const float endX = lastX;
+    narrowContext.press(cast(int) (box[0] + 10), cast(int) (box[1] + 10), 0);
+    narrowContext.release(cast(int) (box[0] + 10), cast(int) (box[1] + 10), 0);
+    narrowContext.render(narrowRaster, true);
+    check(lastX > endX, "the left arrow walks the strip towards its first tab");
+    check(narrow.num("current") == 7, "a press in an arrow does not select a tab");
+
+    narrow.set("current", 0);
+    narrowContext.render(narrowRaster, true);
+    check(firstX >= box[0] && firstX < box[0] + 40,
+          "the first tab returns to the left edge");
+    check(lastX + 16 > box[0] + box[2], "the last tab is off the right edge");
+    narrowRaster.free();
+    narrowContext.free();
+    narrowRoot.free();
 
     raster.free();
     context.free();
@@ -654,15 +797,27 @@ private TabMarkHandler captureTabMarkFlag(int* calls, int* released) {
 /// broken one the handler's epoch drops it.
 private __gshared Node g_tabProbeHost;
 
-/// Register a mark and then a handler on a tabs node, and report whether the
-/// mark's sink was released. A thread gives the probe a stack the main
-/// collector no longer scans, so nothing but the owner reaches the sink.
-private void tabEpochProbe(int* calls, int* released) {
+/// The probe's counters outlive the probe: the sink may be finalized after the
+/// call returns, and a stack slot would be gone by then.
+private __gshared int tabProbeIconCalls, tabProbeCloseCalls;
+private __gshared int tabProbeIconReleased, tabProbeCloseReleased;
+
+/// Register both marks and then a handler on a tabs node, and report whether
+/// the marks' sinks were released, so the caller can render them with the
+/// owner still alive. A thread gives the probe a stack the main collector no
+/// longer scans, so nothing but the owner reaches the sinks.
+private void tabEpochProbe(int* iconCalls, int* iconReleased, int* closeCalls, int* closeReleased) {
     auto thread = new Thread({
         auto host = new Node("frame");
         auto tabs = new Node("tabs");
         host.add(tabs);
-        tabs.setTabIcon(captureTabMarkFlag(calls, released));
+        auto page = new Node("label");
+        page.set("text", "one");
+        tabs.add(page);
+        tabs.setStrs("items", ["one"]);
+        tabs.set("current", 0);
+        tabs.setTabIcon(captureTabMarkFlag(iconCalls, iconReleased));
+        tabs.setTabClose(captureTabMarkFlag(closeCalls, closeReleased));
         tabs.on((NodeEvent e) { });
         g_tabProbeHost = host;
     });
@@ -675,6 +830,30 @@ private void freeTabProbe() {
         g_tabProbeHost.free();
         g_tabProbeHost = null;
     }
+}
+
+/// Build a frame around a marked tabs node and return the tabs. The frame is
+/// reachable only through the tabs' native parent, so the next collection
+/// takes it; a thread gives the probe a stack the main collector no longer
+/// scans, so no D reference keeps the frame alive.
+private Node collectedTabMarkProbe(int* iconCalls, int* closeCalls) {
+    Node tabs;
+    auto thread = new Thread({
+        auto host = new Node("frame");
+        auto t = new Node("tabs");
+        host.add(t);
+        auto page = new Node("label");
+        page.set("text", "one");
+        t.add(page);
+        t.setStrs("items", ["one"]);
+        t.set("current", 0);
+        t.setTabIcon((TabMark at) { ++*iconCalls; }, 16);
+        t.setTabClose((TabMark at) { ++*closeCalls; }, 16);
+        tabs = t;
+    });
+    thread.start();
+    thread.join();
+    return tabs;
 }
 
 private void testMenus() {
@@ -1939,6 +2118,10 @@ private RowIconHandler captureMarkFlag(int* calls, int* released) {
 /// and in the broken one the handler's epoch drops it.
 private __gshared Node g_markProbeHost;
 
+/// The probe's counters outlive the probe: the sink may be finalized after the
+/// call returns, and a stack slot would be gone by then.
+private __gshared int markProbeCalls, markProbeReleased;
+
 /// Register a mark and then a handler on a tree, and report whether the
 /// mark's sink was released. A thread gives the probe a stack the main
 /// collector no longer scans, so nothing but the owner reaches the sink.
@@ -1960,4 +2143,25 @@ private void freeMarkProbe() {
         g_markProbeHost.free();
         g_markProbeHost = null;
     }
+}
+
+/// Build a frame around a marked tree and return the tree. The frame is
+/// reachable only through the tree's native parent, so the next collection
+/// takes it; a thread gives the probe a stack the main collector no longer
+/// scans, so no D reference keeps the frame alive.
+private Node collectedMarkProbe(int* calls) {
+    Node tree;
+    auto thread = new Thread({
+        auto host = new Node("frame");
+        auto t = new Node("tree");
+        host.add(t);
+        auto folder = new TreeItem("src");
+        folder.add(new TreeItem("main.d"));
+        setRoots(t, [folder]);
+        t.setRowIcon((RowIcon at) { ++*calls; });
+        tree = t;
+    });
+    thread.start();
+    thread.join();
+    return tree;
 }

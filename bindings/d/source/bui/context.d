@@ -91,6 +91,9 @@ final class Context {
         cHost.schedule = &scheduleCallback;
         cHost.emit = &emitCallback;
         BK_context_set_host(handle, &cHost);
+        // A window replaces the host and its data with its own; this slot is
+        // independent, so callbacks still find this context.
+        BK_context_set_user(handle, cast(void*) this);
     }
 
     ~this() {
@@ -98,6 +101,7 @@ final class Context {
             // the root and the host handlers may be gone already (bui.internal.collected): the
             // kit calls no D code for this context any more, and frees it at a safe point
             if (handle !is null) {
+                BK_context_set_user(handle, null);
                 BK_context_set_host(handle, &noHost);
                 deferFree(handle, true);
                 handle = null;
@@ -119,6 +123,7 @@ final class Context {
         }
         auto h = handle;
         handle = null;
+        BK_context_set_user(h, null);
         BK_context_free(h);
         rootNode = null;
         headerNode = null;
@@ -524,15 +529,15 @@ final class Context {
 
     /// The D context behind a native one, for a host-drawn mark's callback.
     ///
-    /// The kit hands the host's own pointer back (the one this context set),
-    /// so nothing keeps the context alive from here: the collector still
-    /// finds it collectable, and a collected context has detached its host,
-    /// so the pointer is null by then.
+    /// A window replaces the host and its data with its own, so this reads the
+    /// context's own slot instead: nothing keeps the context alive from here,
+    /// the collector still finds it collectable, and a collected context has
+    /// cleared the slot by then.
     package static Context contextAt(BKContext* h) {
         if (h is null) {
             return null;
         }
-        auto data = BK_context_host_data(h);
+        auto data = BK_context_user(h);
         return data is null ? null : cast(Context) data;
     }
 

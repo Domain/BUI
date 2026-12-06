@@ -581,6 +581,11 @@ void bk_strs_set(BKStrs *s, const char *const *v, int n);
 void bk_strs_free(BKStrs *s);
 void bk_retain(void *ref);
 void bk_release(void *ref);
+/* Forget a node's own host-drawn marks: a tab's icon and close box
+ * (kit_widgets.c), a tree's row icons (kit_views.c). BK_node_clear_marks
+ * (kit_core.c) walks the subtree and calls both. */
+void bk_tabs_clear_marks(BKNode *n);
+void bk_tree_clear_marks(BKNode *n);
 
 /* Value helpers shared by classes. */
 void bk_set_value(BKNode *n, double v);           /* clamp + notify */
@@ -654,6 +659,7 @@ typedef struct BKUndo {
 struct BKContext {
   BKNode *root, *header;
   BKHost host;
+  void *user; /* the binding's own pointer (BK_context_set_user): a window host replaces host.data */
   BKNode *hover, *grab, *focus, *modal;
   /* what BK_ime_state last reported: the edited node and the candidate window position */
   struct {

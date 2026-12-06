@@ -347,10 +347,25 @@ typedef struct BKTabMark {
 
 typedef void (*BKTabMarkFn)(void *user, const BKTabMark *mark);
 
-/* `size` is the box's side in pixels. NULL draws nothing and gives the room back
- * (the tab is a label again). The kit keeps neither the pens nor `user`. */
+/* `size` is the box's side in pixels. NULL draws nothing and gives the room
+ * back (the tab is a label again). The kit stores `draw` and `user` without
+ * taking ownership of either: both must stay valid until the callback is
+ * replaced (with NULL) or the tabs node is destroyed. */
 void BK_tabs_set_tab_icon(BKNode *tabs, int size, BKTabMarkFn draw, void *user);
 void BK_tabs_set_tab_close(BKNode *tabs, int size, BKTabMarkFn draw, void *user);
+
+/* Clear the host-drawn marks of `node` and its descendants without calling
+ * them and without touching layout: a tab's icon and close box, and a tree's
+ * row icons.
+ *
+ * Host-owned descendants are cleared too. A mark's sink is stored with the
+ * topmost wrapper that owns the subtree, not necessarily with the node that
+ * draws it, so a descendant that survives a collected or closed subtree can
+ * still point at a sink that wrapper is about to release; leaving its callback
+ * in place would draw into freed memory. A binding that owns a mark's callback
+ * object calls this before the kit frees such a subtree; the kit does the same
+ * when it destroys a popup, whose host-owned contents survive the close. */
+void BK_node_clear_marks(BKNode *node);
 
 /* Tree items (owned by their host ref; trees retain the refs). */
 BKTreeItem *BK_tree_item_new(const char *label, int icon);
@@ -949,6 +964,12 @@ void BK_context_set_host(BKContext *ctx, const BKHost *host);
  * detached. A host that draws its own widgets into the kit finds its own
  * object back this way: the kit calls back with no other handle. */
 void *BK_context_host_data(BKContext *ctx);
+/* The binding's own pointer, stored and returned as it is. A native window
+ * replaces BKHost.data with its own pointer (the window), so a binding that
+ * needs its object back from a callback keeps it here: the kit never reads or
+ * frees it. NULL by default, and the binding clears it before freeing. */
+void BK_context_set_user(BKContext *ctx, void *user);
+void *BK_context_user(BKContext *ctx);
 void BK_context_set_header(BKContext *ctx, BKNode *header); /* fixed top bar */
 BKNode *BK_context_root(BKContext *ctx);
 
