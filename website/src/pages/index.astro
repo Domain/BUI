@@ -10,6 +10,8 @@ import Ways from "../components/landing/Ways.astro";
 import Feel from "../components/landing/Feel.astro";
 import Glance from "../components/landing/Glance.astro";
 import Platforms from "../components/landing/Platforms.astro";
+import AvailableOn from "../components/landing/AvailableOn.astro";
+import Faq from "../components/landing/Faq.astro";
 import Coming from "../components/landing/Coming.astro";
 import Components from "../components/landing/Components.astro";
 import Addons from "../components/landing/Addons.astro";
@@ -73,7 +75,8 @@ import { href } from "../lib/docs";
 
       <div class="hatch h-10 border-y border-border" aria-hidden="true"></div>
 
-      <Section id="platforms" title="Native on desktop and Android" lede="Windows, Linux, macOS and Android today. iOS isn't built yet.">
+      <Section id="platforms" title="Native on desktop and Android" lede="Windows, Linux, macOS and Android today, Rust apps in a browser too, and rsx! support for VS Code and Zed. iOS isn't built yet.">
+        <AvailableOn />
         <Platforms />
       </Section>
 
@@ -91,6 +94,10 @@ import { href } from "../lib/docs";
           </a>
         </p>
       </Section>
+
+      <div class="hatch h-10 border-y border-border" aria-hidden="true"></div>
+
+      <Faq />
 
       <section class="relative overflow-hidden border-t border-border bg-stage px-5 py-16 text-foreground sm:px-10 md:py-24" aria-labelledby="cta-title">
         <div class="cta-hatch absolute inset-0" aria-hidden="true"></div>

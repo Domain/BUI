@@ -1,0 +1,55 @@
+---
+// Where BUI runs and where you can write it: the platforms from README.md "Platforms" (iOS isn't
+// built, so it isn't here) and the editor extensions in addons/. Phosphor names, or a brand mark's
+// path (24×24) where Phosphor has none: VS Code (simple-icons v11, before it was removed) and Zed
+// (simple-icons "Zed Industries").
+import Icon from "../site/Icon.astro";
+import { href } from "../../lib/href";
+
+type Target = { name: string; to: string } & ({ icon: string } | { path: string });
+
+const targets: Target[] = [
+  { name: "Windows", icon: "windows-logo", to: "docs/reference/platforms/" },
+  { name: "Linux", icon: "linux-logo", to: "docs/reference/platforms/" },
+  { name: "macOS", icon: "apple-logo", to: "docs/reference/platforms/" },
+  { name: "Android", icon: "android-logo", to: "docs/concepts/android/" },
+  { name: "Web", icon: "globe-simple", to: "docs/rust/webassembly/" },
+  {
+    name: "VS Code",
+    path: "M23.15 2.587L18.21.21a1.494 1.494 0 0 0-1.705.29l-9.46 8.63-4.12-3.128a.999.999 0 0 0-1.276.057L.327 7.261A1 1 0 0 0 .326 8.74L3.899 12 .326 15.26a1 1 0 0 0 .001 1.479L1.65 17.94a.999.999 0 0 0 1.276.057l4.12-3.128 9.46 8.63a1.492 1.492 0 0 0 1.704.29l4.942-2.377A1.5 1.5 0 0 0 24 20.06V3.939a1.5 1.5 0 0 0-.85-1.352zm-5.146 14.861L10.826 12l7.178-5.448v10.896z",
+    to: "docs/rust/editor-support/#vs-code-addonsbui-vscode",
+  },
+  {
+    name: "Zed",
+    path: "M2.25 1.5a.75.75 0 0 0-.75.75v16.5H0V2.25A2.25 2.25 0 0 1 2.25 0h20.095c1.002 0 1.504 1.212.795 1.92L10.764 14.298h3.486V12.75h1.5v1.922a1.125 1.125 0 0 1-1.125 1.125H9.264l-2.578 2.578h11.689V9h1.5v9.375a1.5 1.5 0 0 1-1.5 1.5H5.185L2.562 22.5H21.75a.75.75 0 0 0 .75-.75V5.25H24v16.5A2.25 2.25 0 0 1 21.75 24H1.655C.653 24 .151 22.788.86 22.08L13.19 9.75H9.75v1.5h-1.5V9.375A1.125 1.125 0 0 1 9.375 8.25h5.314l2.625-2.625H5.625V15h-1.5V5.625a1.5 1.5 0 0 1 1.5-1.5h13.19L21.438 1.5z",
+    to: "docs/rust/editor-support/#zed-addonsbui-zed",
+  },
+];
+---
+
+<div class="flex flex-col items-center gap-6 border-b border-border px-5 py-10 sm:px-10 md:py-12">
+  <p class="text-sm text-muted">Available on</p>
+  <ul class="grid w-full max-w-4xl grid-cols-4 gap-y-6 sm:grid-cols-7">
+    {
+      targets.map((t) => (
+        <li>
+          <a
+            href={href(t.to)}
+            class="group flex flex-col items-center gap-3 py-2 text-[15px] text-foreground transition-colors duration-150 hover:text-link focus-visible:text-link"
+          >
+            <span class="flex size-8 items-center justify-center text-muted transition-colors duration-150 group-hover:text-link group-focus-visible:text-link">
+              {"icon" in t ? (
+                <Icon name={t.icon} weight="fill" size={30} />
+              ) : (
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true" focusable="false">
+                  <path d={t.path} />
+                </svg>
+              )}
+            </span>
+            {t.name}
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</div>
