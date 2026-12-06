@@ -7,13 +7,12 @@ import Icon from "../components/site/Icon.astro";
 import Hero from "../components/landing/Hero.astro";
 import Section from "../components/landing/Section.astro";
 import Ways from "../components/landing/Ways.astro";
-import Feel from "../components/landing/Feel.astro";
 import Glance from "../components/landing/Glance.astro";
 import Platforms from "../components/landing/Platforms.astro";
 import AvailableOn from "../components/landing/AvailableOn.astro";
 import Faq from "../components/landing/Faq.astro";
 import Coming from "../components/landing/Coming.astro";
-import Components from "../components/landing/Components.astro";
+import Showcase from "../components/landing/Showcase.astro";
 import Addons from "../components/landing/Addons.astro";
 import { href } from "../lib/docs";
 ---
@@ -46,16 +45,6 @@ import { href } from "../lib/docs";
       <div class="hatch h-10 border-y border-border" aria-hidden="true"></div>
 
       <Section
-        id="components"
-        title="Blender's own widgets, as components"
-        lede="Not look-alikes: the number fields, sliders, color picker and node editor are ported from Blender's source, behaviour included."
-      >
-        <Components />
-      </Section>
-
-      <div class="hatch h-10 border-y border-border" aria-hidden="true"></div>
-
-      <Section
         id="addons"
         title="Multiple addons"
         lede="Charts, dockable panels and more, built on the same renderer and ready to drop into your app."
@@ -65,13 +54,7 @@ import { href } from "../lib/docs";
 
       <div class="hatch h-10 border-y border-border" aria-hidden="true"></div>
 
-      <Section
-        id="feel"
-        title="Blender's interaction rules, in your app"
-        lede="The habits Blender users rely on all day come along for free, in every language BUI speaks."
-      >
-        <Feel />
-      </Section>
+      <Showcase />
 
       <div class="hatch h-10 border-y border-border" aria-hidden="true"></div>
 

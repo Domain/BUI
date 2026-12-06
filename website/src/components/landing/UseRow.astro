@@ -1,0 +1,30 @@
+---
+// One row of the Showcase: a picture or demo (the `media` slot) and its title and text (the default
+// slot). "wide" puts them side by side across the column; "half" stacks them in one of two cells.
+interface Props {
+  title: string;
+  size?: "wide" | "half";
+  /** The half cell on the left of a pair draws the line between the two. */
+  first?: boolean;
+}
+const { title, size = "wide", first = false } = Astro.props;
+const wide = size === "wide";
+---
+
+<div
+  class:list={[
+    "flex flex-col gap-6 border-b border-border p-5 md:p-10",
+    wide ? "lg:flex-row lg:gap-10" : first && "lg:border-r",
+  ]}
+  data-reveal
+>
+  <div class:list={["relative w-full shrink-0 overflow-hidden", wide && "lg:w-4/6"]}>
+    <slot name="media" />
+  </div>
+  <div class="flex flex-col gap-2">
+    <h4 class:list={["text-pretty font-medium tracking-[-0.01em]", wide ? "text-2xl md:text-[1.7rem]" : "text-xl md:text-2xl"]}>{title}</h4>
+    <div class="flex flex-col gap-3 text-pretty text-[15px] leading-7 text-muted">
+      <slot />
+    </div>
+  </div>
+</div>

@@ -1,0 +1,22 @@
+---
+// One group of the Showcase: a header card (its icon in the group's colour, a large title), then
+// its UseRows. The Showcase's side navigation links here by `id` and lights up while it's on screen.
+import Icon from "../site/Icon.astro";
+
+interface Props {
+  id: string;
+  icon: string;
+  /** A CSS colour, normally a theme token such as var(--accent). */
+  color: string;
+  title: string;
+}
+const { id, icon, color, title } = Astro.props;
+---
+
+<div id={id} class="scroll-mt-(--header-h) border-l-0 border-border md:border-l" data-use-group>
+  <div class="flex flex-col gap-16 border-b border-border p-5 md:gap-28 md:p-10">
+    <span style={`color:${color}`}><Icon name={icon} weight="fill" size={22} /></span>
+    <h3 class="max-w-[20ch] text-balance text-3xl font-light leading-[1.08] tracking-[-0.03em] md:text-5xl">{title}</h3>
+  </div>
+  <slot />
+</div>

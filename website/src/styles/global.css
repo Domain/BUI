@@ -375,6 +375,12 @@ samp,
   }
 }
 
+/* Behind a live demo, like Blender's 3D viewport: its grey, hatched. */
+.bl-viewport {
+  background-color: var(--bl-stage);
+  background-image: repeating-linear-gradient(135deg, var(--bl-stage-hatch) 0 1px, transparent 1px 7px);
+}
+
 /* ------------------------------------------------------------------------
    Motion. Things fade up as they scroll in. Only when JavaScript runs and the
    reader hasn't asked for reduced motion (Base.astro adds .motion to <html>).
