@@ -21,6 +21,8 @@ Everything on this page lives in `blenderui::motion`, plus the `vars!` macro at 
 <Tabs sync="rust-syntax" label="Rust syntax">
 <Tab label="rsx!">
 
+<AnimPreview demo="rust/card">
+
 ```rust
 use blenderui::prelude::*;
 
@@ -40,8 +42,12 @@ fn card(title: &str) {
 }
 ```
 
+</AnimPreview>
+
 </Tab>
 <Tab label="gpui builders">
+
+<AnimPreview demo="rust/card">
 
 ```rust
 use blenderui::prelude::*;
@@ -59,6 +65,8 @@ fn card(title: &str) -> impl IntoElement {
 }
 ```
 
+</AnimPreview>
+
 </Tab>
 </Tabs>
 
@@ -68,9 +76,13 @@ fn card(title: &str) -> impl IntoElement {
 
 `{{ ... }}` is an object of values (double braces, as in JSX). Outside `rsx!` the same object is written `vars! { ... }`. Both build a `Vars`: the properties to animate, and the timing options (a `Transition`).
 
+<AnimPreview demo="rust/vars">
+
 ```rust
 vars! { x: 100, opacity: 0.5, duration: 1, ease: "power2.out" }
 ```
+
+</AnimPreview>
 
 Each key is either a **timing option** (`duration`, `ease`, `type`, `stiffness`, `onComplete` and the rest of the [options table](#timing-options)) or a **property** to animate. Key names ignore case, `_` and `-`: `repeatDelay`, `repeat_delay` and `repeat-delay` are the same option.
 
@@ -145,12 +157,16 @@ Paint-only properties (transforms, opacity, colors, shadows, filters) move with 
 
 `transition: { ... }` nests a transition. Inside it, `default: { ... }` sets the options for every property, and a property's name sets that property's own:
 
+<AnimPreview demo="rust/per-property">
+
 ```rust
 animate={{
     x: 100, opacity: 1,
     transition: { default: { duration: 0.3 }, x: { type: "spring", stiffness: 300 } },
 }}
 ```
+
+</AnimPreview>
 
 A property's options are looked up in this order, and the first one set wins: the target's own per-property transition, the target's transition, the element's `transition` prop for that property, the element's `transition` prop.
 
@@ -167,9 +183,13 @@ A property's options are looked up in this order, and the first one set wins: th
 
 Each is a `FnMut()` that runs on the UI thread during a frame. Callbacks run for the calls on this page that return a `Tween` (`gsap::to`, `animate`, `MotionValue::animate` and the rest). See [Limits](#limits) for where they don't.
 
+<AnimPreview demo="rust/on-complete">
+
 ```rust
 gsap::to("#toast", vars! { opacity: 0, duration: 0.3, onComplete: || println!("gone") });
 ```
+
+</AnimPreview>
 
 The `Events` struct behind them has a public `Option<Box<dyn FnMut()>>` field for each: `on_start`, `on_update`, `on_complete`, `on_repeat`, `on_reverse_complete` and `on_interrupt`.
 
@@ -188,6 +208,8 @@ A misspelled property or ease name is **not** caught: an unknown property animat
 
 Without macros, build a `Vars` with methods:
 
+<AnimPreview demo="rust/vars-builder">
+
 ```rust
 use blenderui::motion::{keys, Ease, Key, Vars};
 
@@ -202,6 +224,8 @@ let v = Vars::new()
 
 let s = Vars::new().scale(1.2).spring().stiffness(300.0).damping(20.0);
 ```
+
+</AnimPreview>
 
 | Method | What it does |
 | --- | --- |
@@ -231,12 +255,16 @@ A `Key` is a property by name, made once and kept (`static`). Its engine id is l
 
 `type` picks how a value gets there:
 
+<AnimPreview demo="rust/kinds">
+
 ```rust
 transition={{ duration: 0.4, ease: "power2.out" }}                    // a curve
 transition={{ type: "spring", stiffness: 300, damping: 20, mass: 1 }} // a physical spring
 transition={{ type: "spring", duration: 0.5, bounce: 0.25 }}          // the same, by feel
 transition={{ type: "inertia", velocity: 400 }}                       // decay from a velocity
 ```
+
+</AnimPreview>
 
 **Springs are real springs.** The engine solves the damped spring equation in closed form, with the exact formula for the underdamped, critically damped and overdamped cases. A frame reads the value at its time, so the frame rate doesn't change the result, and the engine knows when the spring settles. Interrupt one and the new motion starts from the old one's position **and velocity**.
 
@@ -287,9 +315,13 @@ Inertia (`type: "inertia"` or `"decay"`) starts at a velocity and slows down, li
 
 An array is keyframes. `times` places them and an array of eases sets one ease per segment:
 
+<AnimPreview demo="rust/keyframes">
+
 ```rust
 animate={{ x: [0, 100, 0], transition: { duration: 2, times: [0, 0.2, 1], ease: ["power2.out", "sine.inOut"] } }}
 ```
+
+</AnimPreview>
 
 `null` as the first keyframe starts from where the value is: `{{ x: [null, 100, 50] }}`.
 
@@ -323,12 +355,16 @@ Every ease of GSAP, Motion, CSS and Blender works by name. Names ignore case.
 | `e.register(c"wobble")` | Give `e` a name that `parse` and `vars!` then find. Returns whether it worked. |
 | `e.eval(t)` | The eased value at `t` (0..1; outside it, the curve goes on). |
 
+<AnimPreview demo="rust/ease-register">
+
 ```rust
 use blenderui::motion::Ease;
 
 Ease::bezier(0.2, 0.8, 0.4, 1.0).register(c"wobble");
 gsap::to("#card", vars! { x: 100, ease: "wobble" });
 ```
+
+</AnimPreview>
 
 ## Element props
 
@@ -391,6 +427,8 @@ Variants are named targets. Give them once, then pick one by name in any target 
 <Tabs sync="rust-syntax" label="Rust syntax">
 <Tab label="rsx!">
 
+<AnimPreview demo="rust/variants">
+
 ```rust
 rsx! {
     <motion.div id="bar" style="height: 10px"
@@ -401,8 +439,12 @@ rsx! {
 }
 ```
 
+</AnimPreview>
+
 </Tab>
 <Tab label="gpui builders">
+
+<AnimPreview demo="rust/variants">
 
 ```rust
 div().id("bar").h(px(10.0))
@@ -411,6 +453,8 @@ div().id("bar").h(px(10.0))
     .animate(if self.wide { "big" } else { "small" })
     .transition(vars! { duration: 0.5 })
 ```
+
+</AnimPreview>
 
 </Tab>
 </Tabs>
@@ -431,6 +475,8 @@ div().id("bar").h(px(10.0))
 <Tabs sync="rust-syntax" label="Rust syntax">
 <Tab label="rsx!">
 
+<AnimPreview demo="rust/in-view">
+
 ```rust
 rsx! {
     <motion.section initial={{ opacity: 0, y: 40 }}
@@ -439,8 +485,12 @@ rsx! {
 }
 ```
 
+</AnimPreview>
+
 </Tab>
 <Tab label="gpui builders">
+
+<AnimPreview demo="rust/in-view">
 
 ```rust
 section()
@@ -448,6 +498,8 @@ section()
     .while_in_view(vars! { opacity: 1, y: 0 })
     .viewport(vars! { once: true, amount: 0.5 })
 ```
+
+</AnimPreview>
 
 </Tab>
 </Tabs>
@@ -459,6 +511,8 @@ section()
 <Tabs sync="rust-syntax" label="Rust syntax">
 <Tab label="rsx!">
 
+<AnimPreview demo="rust/drag">
+
 ```rust
 rsx! {
     <motion.div drag="x"
@@ -468,8 +522,12 @@ rsx! {
 }
 ```
 
+</AnimPreview>
+
 </Tab>
 <Tab label="gpui builders">
+
+<AnimPreview demo="rust/drag">
 
 ```rust
 div()
@@ -478,6 +536,8 @@ div()
     .drag_elastic(0.2)
     .while_drag(vars! { scale: 1.1 })
 ```
+
+</AnimPreview>
 
 </Tab>
 </Tabs>
@@ -500,6 +560,8 @@ These options are stored in a `Drag` struct (`x`, `y`, `constraints: Option<[f32
 <Tabs sync="rust-syntax" label="Rust syntax">
 <Tab label="rsx!">
 
+<AnimPreview demo="rust/layout">
+
 ```rust
 rsx! {
     <motion.div layout id="panel"
@@ -508,8 +570,12 @@ rsx! {
 }
 ```
 
+</AnimPreview>
+
 </Tab>
 <Tab label="gpui builders">
+
+<AnimPreview demo="rust/layout">
 
 ```rust
 div().id("panel")
@@ -517,6 +583,8 @@ div().id("panel")
     .w(px(if self.open { 300.0 } else { 100.0 }))
     .transition(vars! { type: "spring", stiffness: 500, damping: 40 })
 ```
+
+</AnimPreview>
 
 </Tab>
 </Tabs>
@@ -537,6 +605,8 @@ An element taken out of the view normally disappears at once. `presence` keeps i
 <Tabs sync="rust-syntax" label="Rust syntax">
 <Tab label="rsx!">
 
+<AnimPreview demo="rust/presence">
+
 ```rust
 use blenderui::motion::presence;
 
@@ -552,8 +622,12 @@ rsx! {
 }
 ```
 
+</AnimPreview>
+
 </Tab>
 <Tab label="gpui builders">
+
+<AnimPreview demo="rust/presence">
 
 ```rust
 use blenderui::motion::presence;
@@ -567,6 +641,8 @@ body().children(presence(self.open, || {
         .transition(vars! { duration: 0.25, ease: "power2.out" })
 }))
 ```
+
+</AnimPreview>
 
 </Tab>
 </Tabs>
@@ -596,6 +672,8 @@ A motion value is a number (or a color) you read and animate without rendering t
 <Tabs sync="rust-syntax" label="Rust syntax">
 <Tab label="rsx!">
 
+<AnimPreview demo="rust/motion-value">
+
 ```rust
 use blenderui::motion::{use_motion_value, use_spring, use_transform};
 
@@ -606,8 +684,12 @@ let opacity = use_transform(x, &[0.0, 200.0], &[1.0, 0.0]);
 rsx! { <motion.div style={{ x: smooth, opacity: opacity }} /> }
 ```
 
+</AnimPreview>
+
 </Tab>
 <Tab label="gpui builders">
+
+<AnimPreview demo="rust/motion-value">
 
 ```rust
 use blenderui::motion::{use_motion_value, use_spring, use_transform};
@@ -620,14 +702,20 @@ let opacity = use_transform(x, &[0.0, 200.0], &[1.0, 0.0]);
 div().motion_style(vars! { x: smooth, opacity: opacity })
 ```
 
+</AnimPreview>
+
 </Tab>
 </Tabs>
 
 Then move `x` from anywhere on the UI thread, a click handler say, and the element moves without a render:
 
+<AnimPreview demo="rust/motion-value">
+
 ```rust
 x.animate(200.0, vars! { type: "spring", bounce: 0.3 });
 ```
+
+</AnimPreview>
 
 ### `MotionValue`
 
@@ -678,6 +766,8 @@ Values from `use_transform`, `use_velocity` and `use_spring` of a motion value a
 <Tabs sync="rust-syntax" label="Rust syntax">
 <Tab label="rsx!">
 
+<AnimPreview demo="rust/scroll">
+
 ```rust
 use blenderui::motion::use_scroll;
 
@@ -692,8 +782,12 @@ rsx! {
 }
 ```
 
+</AnimPreview>
+
 </Tab>
 <Tab label="gpui builders">
+
+<AnimPreview demo="rust/scroll">
 
 ```rust
 use blenderui::motion::use_scroll;
@@ -707,12 +801,16 @@ body().style("margin: 0; height: 100vh; overflow-y: auto")
     .child(div().style("height: 2000px"))
 ```
 
+</AnimPreview>
+
 </Tab>
 </Tabs>
 
 ## Animating from code
 
 Outside element props, start motions with functions. Each returns a [`Tween`](#controlling-a-motion) handle.
+
+<AnimPreview demo="rust/from-code">
 
 ```rust
 use blenderui::motion::{animate, gsap};
@@ -723,6 +821,8 @@ gsap::from_to("#bar", vars! { width: "0%" }, vars! { width: "100%", duration: 2 
 gsap::set("#box", vars! { x: 0 });
 animate("#ball", vars! { y: 300, type: "spring", bounce: 0.4, visualDuration: 0.5 });
 ```
+
+</AnimPreview>
 
 | Function | What it does |
 | --- | --- |
@@ -760,6 +860,8 @@ With several targets the call returns a timeline holding one tween per target, `
 
 A timeline places tweens in time. Make one with `gsap::timeline(vars)`, then add to it:
 
+<AnimPreview demo="rust/timeline">
+
 ```rust
 let tl = gsap::timeline(vars! { repeat: 1, yoyo: true });
 tl.to("#a", vars! { width: 100, duration: 0.5 }, "")
@@ -768,6 +870,8 @@ tl.to("#a", vars! { width: 100, duration: 0.5 }, "")
   .to("#c", vars! { opacity: 0.2 }, "mid+=0.25")
   .call(|| println!("at the end"), ">");
 ```
+
+</AnimPreview>
 
 `gsap::timeline`'s `vars` take the timeline's own options: `repeat`, `repeatDelay`, `yoyo`, `delay`, `timeScale`, `paused` and `reversed`.
 

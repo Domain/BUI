@@ -4,7 +4,7 @@ sidebarLabel: Introduction
 description: BUI is a native UI toolkit that grew out of Blender's interface code. Use it for Blender's widgets, for plain HTML and CSS, or for both. Here's what it is, who it's for, and where to start.
 section: Start here
 order: 10
-sources: ["README.md", "ARCHITECTURE.md", "docs/getting-started.md"]
+sources: ["README.md", "ARCHITECTURE.md", "docs/getting-started.md", "bindings/lua/README.md", "bindings/d/README.md", "bindings/csharp/README.md", "bindings/go/README.md", "bindings/ruby/README.md"]
 ---
 
 **BUI is a native UI toolkit, built on the engine that draws Blender's interface.** One small runtime in C lays out your window, handles the mouse, keyboard and touch, animates it and draws it, on the CPU or the GPU, without a browser. You write the UI in the language and style you already know: tkinter, Qt-style Python, Rust, React, Svelte, Vue, Dear ImGui or plain C, with bindings for C#, Go, Lua, Ruby and D.
@@ -52,9 +52,14 @@ Every row below drives the same C kit, so they all get the same widgets and inte
   ["<strong>JavaScript, React, Svelte or Vue</strong> on Node.js or Bun", "done", "The same engine, with React's hooks backed by signals, or Svelte 5 or Vue 3 components"],
   ["<strong>Dear ImGui</strong> from C++, C, Python or Rust", "done", "The real Dear ImGui, in Blender's theme or with Blender's widgets"],
   ["<strong>C</strong> (<code>BUI_kit.h</code>)", "done", "The kit itself"],
+  ["<strong>Lua</strong> 5.4 (<code>luarocks install blenderui</code>)", "done", "Every kit widget from Lua tables, with GSAP- and Motion-style animation"],
+  ["<strong>D</strong> (<code>dub add blenderui</code>)", "done", "D wrappers over the kit, plus HTML elements, a CSS cascade and compile-time <code>rsx!</code>"],
+  ["<strong>C#</strong> (NuGet <code>BlenderUI</code>)", "done", "Every kit function, with components, native windows and headless rendering"],
+  ["<strong>Go</strong>, over cgo", "done", "The kit, and MyGo-style views with controls bound to your values"],
+  ["<strong>Ruby</strong> (the <code>blenderui</code> gem)", "done", "A C extension over the kit, with interfaces built from blocks"],
 ]} />
 
-Not sure which to pick? If you already have code, use the row that matches it. Starting fresh in Rust or JavaScript, write it as you would for the web. Starting fresh in Python and want Blender's look, the Blender components are the friendliest: the [first-app tutorial](../../tutorials/first-app-python/) uses them.
+Not sure which to pick? If you already have code, use the row that matches it. Starting fresh in Rust or JavaScript, write it as you would for the web. Starting fresh in Python and want Blender's look, the Blender components are the friendliest: the [first-app tutorial](../../tutorials/first-app-python/) uses them. Every language has its own first-app tutorial in the [Tutorials](../../tutorials/first-app-python/) section.
 
 ## What it feels like
 
@@ -76,6 +81,10 @@ BUI is Blender's UI, minus the default cube. You're free to add your own; we won
 2. **The kit** keeps them in one tree, lays them out and handles input, following Blender's rules.
 3. **The renderer** draws them, on the CPU by default or on the GPU if you ask (Direct3D 11 on Windows, or Direct3D 12 if you ask; OpenGL 3.3 on Linux).
 4. **Damage rendering** keeps it cheap: a change redraws only the rectangle it touched, and an idle window uses no CPU at all.
+
+Here's the whole of it on one map: what BUI takes from Blender, the shared C core, and everything built on top. Click any box to read about it.
+
+<ArchitectureMap />
 
 ## What BUI is not
 

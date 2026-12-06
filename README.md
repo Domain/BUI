@@ -2304,7 +2304,7 @@ ship. The tables below have the details.
 | **Accessibility**                    | Windows works (UI Automation, through AccessKit); next, AT-SPI (Linux) and NSAccessibility (macOS)                                                          |
 | **Qt parity**                        | Measure against PySide6, run the same programs on Qt and BUI, fill in the missing classes, then `install()` so `import PySide6` programs run unchanged      |
 | **More JavaScript frameworks**       | Angular, Solid and Lit, as thin adapters over `@blender-ui/native` (the layer React, Svelte and Vue share)                                                  |
-| **More languages**                   | C#, Zig, Swift and Kotlin over the same C header; Godot, Unity and Bevy; Flutter |
+| **More languages**                   | Zig, Swift and Kotlin over the same C header; Godot, Unity and Bevy; Flutter |
 
 Our roadmap has no dates on it. Like a good render, it's done when the noise
 goes away.

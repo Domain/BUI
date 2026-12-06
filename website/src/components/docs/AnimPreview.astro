@@ -1,0 +1,101 @@
+---
+/**
+ * A code block beside a live preview of what it does, run in the browser by the real GSAP and Motion
+ * libraries (BUI runs the same calls natively), right below the code.
+ *
+ *   <AnimPreview demo="javascript/gsap-intro">
+ *
+ *   ```js
+ *   gsap.to('.box', { x: 200 })
+ *   ```
+ *
+ *   </AnimPreview>
+ *
+ * `demo` names a preview in src/components/docs/anim-demos ("<page>/<name>"); a missing one fails
+ * the build. The libraries load from jsDelivr, pinned, only when a preview scrolls into view.
+ */
+import Icon from "../site/Icon.astro";
+import { demos } from "./anim-demos";
+
+interface Props {
+  demo: string;
+}
+const { demo: id } = Astro.props;
+const demo = demos[id];
+if (!demo) throw new Error(`AnimPreview: no preview "${id}" in src/components/docs/anim-demos`);
+---
+
+<figure class="anim-preview not-prose my-8 grid gap-px border border-border bg-border">
+  <div class="anim-code min-w-0 bg-background">
+    <slot />
+  </div>
+  <div class="relative flex items-center justify-center bg-[#0e0e12] p-3">
+    <div data-anim-stage data-anim-id={id} class="relative w-full overflow-hidden" style={`aspect-ratio:${demo.width}/${demo.height}`} role="img" aria-label="A live preview of the code above, run by GSAP and Motion">
+      <div data-anim-root class="absolute top-0 left-0 origin-top-left" style={`width:${demo.width}px;height:${demo.height}px`}></div>
+    </div>
+    <button type="button" data-anim-replay aria-label="Replay the animation" title="Replay" class="absolute right-2 bottom-2 inline-flex size-7 items-center justify-center text-[#a9a69e] opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100">
+      <Icon name="arrow-counter-clockwise" size={15} />
+    </button>
+  </div>
+</figure>
+
+<script>
+  import { demos, type Libs } from "./anim-demos";
+
+  const CDN = "https://cdn.jsdelivr.net/npm";
+  let libs: Promise<Libs> | undefined;
+  // A heading with id="gsap" makes window.gsap that heading (named access), and gsap's plugins, which look
+  // for window.gsap first, would take it for gsap. A real property hides it.
+  (window as any).gsap = undefined;
+  const load = () =>
+    (libs ??= Promise.all([
+      // gsap's all.js: the core and its plugins as one module, so Draggable and InertiaPlugin share one gsap
+      import(/* @vite-ignore */ `${CDN}/gsap@3.15.1/all.js/+esm`),
+      import(/* @vite-ignore */ `${CDN}/motion@14.14.0/+esm`),
+    ]).then(([g, motion]) => {
+      g.gsap.registerPlugin(g.Draggable, g.InertiaPlugin);
+      return { gsap: g.gsap, Draggable: g.Draggable, motion };
+    }));
+
+  document.querySelectorAll<HTMLElement>("[data-anim-stage]").forEach((stage) => {
+    const demo = demos[stage.dataset.animId ?? ""];
+    const root = stage.querySelector<HTMLElement>("[data-anim-root]");
+    const replay = stage.closest("figure")?.querySelector<HTMLButtonElement>("[data-anim-replay]");
+    if (!demo || !root) return;
+    let stop: (() => void) | undefined;
+
+    // draw the stage at whatever width the column has
+    new ResizeObserver(() => {
+      root.style.transform = `scale(${stage.clientWidth / demo.width})`;
+    }).observe(stage);
+
+    const start = async () => {
+      const l = await load();
+      stop?.();
+      root.replaceChildren();
+      stop = demo.run(root, l);
+    };
+    replay?.addEventListener("click", start);
+
+    // runs when it scrolls into view, stops when it leaves; with reduced motion, only on Replay
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    new IntersectionObserver(([e]) => {
+      if (e.isIntersecting && !stop && !reduce) start();
+      else if (!e.isIntersecting && stop) {
+        stop();
+        stop = undefined;
+        root.replaceChildren();
+      }
+    }).observe(stage);
+  });
+</script>
+
+<style>
+  .anim-code :global(.expressive-code) {
+    height: 100%;
+    margin: 0;
+  }
+  .anim-code :global(.expressive-code pre) {
+    max-height: 28rem;
+  }
+</style>

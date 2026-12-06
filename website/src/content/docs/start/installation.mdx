@@ -1,16 +1,16 @@
 ---
 title: Install BUI
 sidebarLabel: Installation
-description: Get BUI for Python, Rust, JavaScript, C or Dear ImGui. Most people are one command away from a Blender-style window.
+description: Get BUI for Python, Rust, JavaScript, C, Dear ImGui, Lua, D, C#, Go or Ruby. Most people are one command away from a Blender-style window.
 section: Start here
 order: 20
-languages: ["python", "rust", "javascript", "c", "imgui"]
-sources: ["README.md", "docs/getting-started.md", "docs/rust.md", "docs/javascript.md", "docs/imgui.md", "docs/c-api.md", "pyproject.toml"]
+languages: ["python", "rust", "javascript", "c", "imgui", "d", "csharp", "go", "ruby"]
+sources: ["README.md", "docs/getting-started.md", "docs/rust.md", "docs/javascript.md", "docs/imgui.md", "docs/c-api.md", "pyproject.toml", "bindings/lua/README.md", "bindings/d/README.md", "bindings/csharp/README.md", "bindings/go/README.md", "bindings/ruby/README.md"]
 ---
 
 The quickest way in is [the `bui` command](/docs/start/bui-command): one line installs it, and `bui new my-app` makes a project in any of the languages below. It checks the language's tools first and installs the newest BUI once you say yes; if a tool is still missing (or you pass `--no-install`) it writes the project without installing, and `bui doctor` finishes the install later.
 
-Or install by hand: for Python and JavaScript, installing BUI is one command. Rust is one line in `Cargo.toml`, and C is a normal CMake build.
+Or install by hand: for Python, JavaScript, Lua, D, C# and Ruby, installing BUI is one command with the language's own package manager. Rust is one line in `Cargo.toml`, C is a normal CMake build, and Go builds the kit from a checkout with `go generate`.
 
 Pick your language below. The page remembers your choice, so every other page shows the same tab.
 
@@ -153,6 +153,81 @@ cargo add blenderui-imgui
 Want ImGui's widgets to *be* Blender's widgets? Build with `-DBUI_IMGUI_BLENDER_WIDGETS=ON` in CMake, or enable the `blender-widgets` feature of `blenderui-imgui` in Rust. The rest of the ImGui API is unchanged.
 
 </Tab>
+<Tab label="Lua">
+
+You need **Lua 5.4**, LuaRocks, CMake and a C and C++20 compiler. On Linux, also the X11 development headers (`libx11-dev` on Debian and Ubuntu, `libX11-devel` on Fedora); without them `bui.Window` returns `nil`.
+
+```sh
+luarocks install blenderui
+```
+
+The rock builds the C kit and installs the `bui` module, so `require("bui")` works in any Lua 5.4 program. Check that it worked:
+
+```sh
+lua -e 'print(require("bui").KIT_VERSION)'
+```
+
+Prefer a standalone host? Build `bui-lua` from a checkout with `cmake -S . -B build -DBUI_BUILD_LUA_BINDINGS=ON` and `cmake --build build --target bui-lua`. See [Lua](../../lua/overview/).
+
+</Tab>
+<Tab label="D">
+
+You need a D compiler with DUB, CMake and a C compiler. In a DUB project:
+
+```sh
+dub add blenderui
+```
+
+The first build runs CMake and builds the C kit into DUB's package cache; later builds reuse it. On Windows, LDC is passed `-mscrtlib=msvcrt` for you. See [D](../../d/overview/).
+
+</Tab>
+<Tab label="C#">
+
+The NuGet package carries the native kit for Windows x64, Linux x64 and macOS (arm64 and x64), so there's nothing to compile:
+
+```sh
+dotnet add package BlenderUI
+```
+
+See [C#](../../csharp/overview/), and [Use BUI in your app](../../csharp/in-your-app/) to build the package yourself.
+
+</Tab>
+<Tab label="Go">
+
+You need **Go 1.22 or newer** with cgo, CMake, and a C compiler cgo can use: gcc or clang. On Windows that means MinGW-w64 gcc (MSYS2's `ucrt64`, for one), because cgo doesn't work with MSVC or `clang-cl`. On Linux, also the X11 development headers.
+
+The module builds the C kit from the sources next to it, so it's used from a checkout of the repository:
+
+```sh
+git clone --depth 1 https://github.com/ppmpreetham/BUI
+```
+
+```go title="go.mod"
+require github.com/ppmpreetham/BUI/bindings/go v0.0.0
+
+replace github.com/ppmpreetham/BUI/bindings/go => ../BUI/bindings/go
+```
+
+Then build the kit once, and again after you update BUI:
+
+```sh
+go generate github.com/ppmpreetham/BUI/bindings/go/bui
+```
+
+See [Go](../../go/overview/).
+
+</Tab>
+<Tab label="Ruby">
+
+You need **Ruby 3.1 or newer**, CMake 3.20 or newer and a C and C++20 compiler. On Linux, also the X11 development headers; on Windows, RubyInstaller with its MSYS2 development kit. The gem builds the kit when it installs:
+
+```sh
+bundle add blenderui      # or: gem install blenderui
+```
+
+See [Ruby](../../ruby/overview/).
+
+</Tab>
 </LangTabs>
 
 ## Platform notes
@@ -164,9 +239,12 @@ Want ImGui's widgets to *be* Blender's widgets? Build with `-DBUI_IMGUI_BLENDER_
 | Rust | Yes | Yes | Yes |
 | JavaScript and React | Yes, prebuilt | Yes, prebuilt (glibc 2.35+) | Headless for now |
 | C, C++, Dear ImGui | Yes | Yes | Yes |
+| C# | Yes, prebuilt on NuGet | Yes, prebuilt on NuGet | Yes, prebuilt on NuGet |
+| Lua, Ruby | Yes | Yes | Yes |
+| Go, D | Yes | Yes | Untested |
 | GPU renderer | Direct3D 11 (Direct3D 12 opt-in) | OpenGL 3.3 | Not yet: CPU raster |
 
-"Experimental" means written and checked by CI, with little hands-on testing (today, the native Wayland host).
+"Untested" means it should build there, but no one has run it yet. "Experimental" means written and checked by CI, with little hands-on testing (today, the native Wayland host).
 
 - **macOS**: the Cocoa window host is a port of Blender's own Cocoa code. It works: CI checks it, and it has been tried by hand on three Macs (two Apple Silicon, one Intel). Python can use the standard Tk window instead: set `BUI_HOST=tk` (this needs Python's `tkinter`, for example from python.org or `brew install python-tk`).
 - **Linux**: libX11 and libGL load when the first window opens, so BUI imports and renders headless on servers and in containers without them. Where OpenGL is missing, it falls back to the CPU renderer.

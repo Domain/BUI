@@ -1,0 +1,297 @@
+---
+/**
+ * The map of BUI, drawn like NeetCode's roadmap: filled nodes joined by curves, from Blender's
+ * source at the top, through the C runtime, to every language, its frameworks, and the addons.
+ * Each node is a title and its logos, and links to its page; hovering one lights up the whole chain
+ * from Blender's source down to it.
+ *
+ *   <ArchitectureMap />
+ *
+ * The facts come from ARCHITECTURE.md and the "How BUI works" page; the positions are fixed here
+ * (one SVG, scaled to the column, scrolled sideways on a phone). Logos: the Catppuccin file icons
+ * (src/assets/lang-icons) and the brand marks in src/assets/platform-logos.
+ */
+import { href } from "../../lib/href";
+
+const langIcons = import.meta.glob<string>("../../assets/lang-icons/*.svg", { query: "?raw", import: "default", eager: true });
+const brandIcons = import.meta.glob<string>("../../assets/platform-logos/*.svg", { query: "?raw", import: "default", eager: true });
+/** "rust" is a Catppuccin file icon, "brand:vscode" a mark from platform-logos. Its own size is dropped. */
+const iconSvg = (name: string) => {
+  const svg = name.startsWith("brand:") ? brandIcons[`../../assets/platform-logos/${name.slice(6)}.svg`] : langIcons[`../../assets/lang-icons/${name}.svg`];
+  if (!svg) throw new Error(`ArchitectureMap: no icon "${name}"`);
+  return svg.replace(/^<svg[^>]*>/, (open) => open.replace(/\s(?:width|height)="[^"]*"/g, ""));
+};
+
+type Tone = "blender" | "core" | "lang" | "fw" | "tool";
+/** `rel`: nodes it serves without a line (lit on hover), for what spans many languages. */
+type Node = { id: string; label: string; icons?: string[]; x: number; y: number; w: number; tone: Tone; to: string; rel?: string[] };
+
+// x is the node's centre; y its top.
+const H = 48;
+const R = { blender: 20, runtime: 112, api: 204, lang: 304, fw: 404, tools: 504 };
+const lx = (i: number) => 76 + i * 131;
+const langs: [string, string[], string][] = [
+  ["Python", ["python"], "docs/python/components/"],
+  ["Rust", ["rust"], "docs/rust/overview/"],
+  ["JavaScript", ["javascript"], "docs/javascript/native-api/"],
+  ["C & C++", ["c", "cpp"], "docs/c/c-api/"],
+  ["Lua", ["lua"], "docs/lua/overview/"],
+  ["D", ["d"], "docs/d/overview/"],
+  ["C#", ["csharp"], "docs/csharp/overview/"],
+  ["Go", ["go"], "docs/go/overview/"],
+  ["Ruby", ["ruby"], "docs/ruby/overview/"],
+];
+
+const nodes: Node[] = [
+  { id: "blender", label: "Blender's source", icons: ["brand:blender"], x: 600, y: R.blender, w: 250, tone: "blender", to: "docs/concepts/how-it-works/#what-comes-from-blender" },
+  // makes, checks and updates a project in every language
+  { id: "cli", label: "bui command", icons: ["brand:terminal"], x: 990, y: R.blender, w: 190, tone: "tool", to: "docs/start/bui-command/", rel: langs.map((_, i) => `lang-${i}`) },
+  { id: "core", label: "core/ (blenlib)", x: 230, y: R.runtime, w: 210, tone: "core", to: "docs/concepts/how-it-works/#where-things-live" },
+  { id: "kit", label: "kit/ (the C runtime)", x: 600, y: R.runtime, w: 250, tone: "core", to: "docs/concepts/how-it-works/#the-kit" },
+  { id: "gpu", label: "gpu/ (renderer)", x: 970, y: R.runtime, w: 210, tone: "core", to: "docs/concepts/rendering/" },
+  { id: "windows", label: "Window hosts", x: 160, y: R.api, w: 200, tone: "core", to: "docs/concepts/window-hosts/" },
+  { id: "api", label: "C API · BUI_kit.h", icons: ["c"], x: 450, y: R.api, w: 230, tone: "core", to: "docs/c/c-api/" },
+  // the animation engine is in the kit; Python, Rust, JavaScript and Lua have its GSAP and Motion APIs
+  { id: "anim", label: "GSAP · Motion", x: 750, y: R.api, w: 200, tone: "fw", to: "docs/javascript/animation/", rel: ["lang-0", "lang-1", "lang-2", "lang-4"] },
+  { id: "services", label: "Platform services", x: 1040, y: R.api, w: 200, tone: "core", to: "docs/concepts/desktop-shell/" },
+  // JavaScript and "C & C++" are the long titles
+  ...langs.map(([label, icons, to], i): Node => ({ id: `lang-${i}`, label, icons, x: lx(i), y: R.lang, w: i === 2 || i === 3 ? 120 : 104, tone: "lang", to })),
+  { id: "fw-py", label: "tkinter · Qt", icons: ["python"], x: lx(0), y: R.fw, w: 124, tone: "fw", to: "docs/python/tkinter/" },
+  { id: "fw-rs", label: "rsx! · CSS", icons: ["html"], x: lx(1), y: R.fw, w: 124, tone: "fw", to: "docs/rust/rsx-and-components/" },
+  { id: "fw-js", label: "React · Svelte · Vue", icons: ["javascript-react", "svelte", "vue"], x: lx(2) + 58, y: R.fw, w: 230, tone: "fw", to: "docs/javascript/react/" },
+  // the real Dear ImGui: C and C++, and also Python (blenderui.imgui) and Rust (blenderui-imgui)
+  { id: "fw-c", label: "Dear ImGui", icons: ["cpp"], x: lx(4) + 10, y: R.fw, w: 150, tone: "fw", to: "docs/imgui/cpp/", rel: ["lang-0", "lang-1"] },
+  { id: "fw-d", label: "HTML · RSX", icons: ["d"], x: lx(5) + 46, y: R.fw, w: 136, tone: "fw", to: "docs/d/html-css-rsx/" },
+  { id: "fw-mygo", label: "MyGo views", icons: ["go"], x: lx(7), y: R.fw, w: 130, tone: "fw", to: "docs/go/mygo-syntax/" },
+  { id: "fw-rb", label: "Builder", icons: ["ruby"], x: lx(8), y: R.fw, w: 120, tone: "fw", to: "docs/ruby/builder/" },
+  { id: "charts", label: "BUI Charts", icons: ["rust"], x: 120, y: R.tools, w: 150, tone: "tool", to: "charts/" },
+  { id: "panels", label: "BUI Panels", icons: ["rust"], x: 290, y: R.tools, w: 150, tone: "tool", to: "panels/" },
+  { id: "editors", label: "VS Code · Zed", icons: ["brand:vscode", "brand:zed"], x: 474, y: R.tools, w: 178, tone: "tool", to: "docs/rust/editor-support/" },
+];
+
+// [from, to, kind]: "down" joins a bottom to a top; "side" joins two nodes on one row.
+type Kind = "down" | "side";
+const edges: [string, string, Kind][] = [
+  ["blender", "core", "down"],
+  ["blender", "kit", "down"],
+  ["blender", "gpu", "down"],
+  ["core", "kit", "side"],
+  ["gpu", "kit", "side"],
+  ["kit", "windows", "down"],
+  ["kit", "api", "down"],
+  ["kit", "anim", "down"],
+  ["kit", "services", "down"],
+  // every language binds the C API, except JavaScript, which runs on the Rust crates (napi-rs, QuickJS)
+  ...langs.flatMap((_, i): [string, string, Kind][] => (i === 2 ? [] : [["api", `lang-${i}`, "down"]])),
+  ["lang-1", "lang-2", "side"],
+  ["lang-0", "fw-py", "down"],
+  ["lang-1", "fw-rs", "down"],
+  ["lang-2", "fw-js", "down"],
+  ["lang-3", "fw-c", "down"],
+  // the animation engine is in the kit; these four languages have its GSAP and Motion APIs
+  ["lang-5", "fw-d", "down"],
+  ["lang-7", "fw-mygo", "down"],
+  ["lang-8", "fw-rb", "down"],
+  ["fw-rs", "charts", "down"],
+  ["fw-rs", "panels", "down"],
+  ["fw-rs", "editors", "down"],
+];
+
+const byId = new Map(nodes.map((n) => [n.id, n]));
+// Right-angle routes with rounded corners: down from the parent, across the gap, down into the child.
+const path = (a: Node, b: Node, kind: Kind) => {
+  if (kind === "side") {
+    const [l, r] = a.x < b.x ? [a, b] : [b, a];
+    const y = l.y + H / 2;
+    return `M${l.x + l.w / 2},${y} H${r.x - r.w / 2}`;
+  }
+  const x1 = a.x, y1 = a.y + H, x2 = b.x, y2 = b.y;
+  const my = (y1 + y2) / 2;
+  if (Math.abs(x2 - x1) < 1) return `M${x1},${y1} V${y2}`;
+  const d = Math.sign(x2 - x1), r = 8;
+  return `M${x1},${y1} V${my - r} Q${x1},${my} ${x1 + d * r},${my} H${x2 - d * r} Q${x2},${my} ${x2},${my + r} V${y2}`;
+};
+const lines = edges.map(([f, t, k]) => ({ f, t, d: path(byId.get(f)!, byId.get(t)!, k) }));
+
+// Each logo inline, at 18px, after the title (the node's HTML centres them together).
+const placed = nodes.map((n) => ({
+  ...n,
+  svgs: (n.icons ?? []).map((name) => iconSvg(name).replace("<svg", '<svg width="18" height="18" aria-hidden="true"')),
+}));
+const legend: [Tone, string][] = [
+  ["blender", "From Blender"],
+  ["core", "The shared C core"],
+  ["lang", "Languages"],
+  ["fw", "Syntaxes and frameworks"],
+  ["tool", "Addons and tools"],
+];
+---
+
+<figure class="arch-map not-prose my-8 border border-border bg-background">
+  <div class="overflow-x-auto">
+    <svg viewBox="0 0 1200 572" class="block w-full min-w-[880px] lg:min-w-0" role="group" aria-label="The map of BUI: from Blender's source, through the C runtime, to every language, framework and tool. Each box links to its page.">
+      <g class="arch-edges" fill="none">
+        {lines.map((l) => <path d={l.d} data-from={l.f} data-to={l.t} />)}
+      </g>
+      {
+        placed.map((n) => (
+          <a href={href(n.to)} class={`arch-node tone-${n.tone}`} data-node={n.id} data-rel={n.rel?.join(" ")}>
+            <rect x={n.x - n.w / 2} y={n.y} width={n.w} height={H} rx="10" />
+            <foreignObject x={n.x - n.w / 2} y={n.y} width={n.w} height={H}>
+              <div class="arch-in">
+                <span>{n.label}</span>
+                {n.svgs.length > 0 && <span class="arch-icons" set:html={n.svgs.join("")} />}
+              </div>
+            </foreignObject>
+          </a>
+        ))
+      }
+    </svg>
+  </div>
+  <figcaption class="flex flex-wrap gap-x-5 gap-y-2 border-t border-border px-4 py-3 text-[13px] text-muted">
+    {legend.map(([t, label]) => <span class={`inline-flex items-center gap-2 tone-${t}`}><span class="arch-dot"></span>{label}</span>)}
+  </figcaption>
+</figure>
+
+<script>
+  // Hovering or focusing a node lights up the whole way down to it: every node it is built on, back to
+  // Blender's source, and the lines between them. It also lights the nodes it serves without a line
+  // (data-rel: the bui command's languages, GSAP · Motion's, Dear ImGui's), and the reverse.
+  document.querySelectorAll<SVGSVGElement>(".arch-map svg").forEach((svg) => {
+    const paths = [...svg.querySelectorAll<SVGPathElement>(".arch-edges path")];
+    const nodes = [...svg.querySelectorAll<SVGElement>("[data-node]")];
+    const parents = new Map<string, SVGPathElement[]>();
+    for (const p of paths) parents.set(p.dataset.to!, [...(parents.get(p.dataset.to!) ?? []), p]);
+
+    const set = (id: string | null) => {
+      svg.classList.toggle("is-focus", id !== null);
+      const lit = new Set<string>();
+      const litPaths = new Set<SVGPathElement>();
+      if (id) {
+        const todo = [id];
+        while (todo.length) {
+          const n = todo.pop()!;
+          if (lit.has(n)) continue;
+          lit.add(n);
+          for (const p of parents.get(n) ?? []) {
+            litPaths.add(p);
+            todo.push(p.dataset.from!);
+          }
+        }
+        const self = nodes.find((n) => n.dataset.node === id);
+        self?.dataset.rel?.split(" ").forEach((r) => lit.add(r));
+        for (const n of nodes) if (n.dataset.rel?.split(" ").includes(id)) lit.add(n.dataset.node!);
+      }
+      for (const p of paths) p.classList.toggle("on", litPaths.has(p));
+      for (const n of nodes) n.classList.toggle("near", lit.has(n.dataset.node!));
+    };
+    for (const n of nodes) {
+      const id = n.dataset.node!;
+      n.addEventListener("pointerenter", () => set(id));
+      n.addEventListener("focus", () => set(id));
+      n.addEventListener("pointerleave", () => set(null));
+      n.addEventListener("blur", () => set(null));
+    }
+  });
+</script>
+
+<style>
+  /* Wider than the text column on wide screens: up to 76rem, centred on it. */
+  @media (min-width: 64rem) {
+    .arch-map {
+      --wide: min(76rem, 100cqw - 3rem);
+      margin-inline: calc((100% - var(--wide)) / 2);
+    }
+  }
+  .arch-map {
+    /* Filled nodes, dark enough for white titles in both themes */
+    --tone-blender: #c8620b;
+    --tone-core: #3f66a8;
+    --tone-lang: #1d845f;
+    --tone-fw: #6a4fcf;
+    --tone-tool: #94680a;
+    /* Catppuccin Mocha, for the file icons on the filled nodes */
+    --vscode-ctp-blue: #89b4fa;
+    --vscode-ctp-green: #a6e3a1;
+    --vscode-ctp-maroon: #eba0ac;
+    --vscode-ctp-peach: #fab387;
+    --vscode-ctp-red: #f38ba8;
+    --vscode-ctp-rosewater: #f5e0dc;
+    --vscode-ctp-sapphire: #74c7ec;
+    --vscode-ctp-sky: #89dceb;
+    --vscode-ctp-text: #cdd6f4;
+    --vscode-ctp-yellow: #f9e2af;
+  }
+  .tone-blender { --tone: var(--tone-blender); }
+  .tone-core { --tone: var(--tone-core); }
+  .tone-lang { --tone: var(--tone-lang); }
+  .tone-fw { --tone: var(--tone-fw); }
+  .tone-tool { --tone: var(--tone-tool); }
+
+  .arch-edges path {
+    stroke: var(--border-strong);
+    stroke-width: 1.6;
+    transition: stroke 150ms, opacity 150ms;
+  }
+  .arch-node > rect {
+    fill: var(--tone);
+    transition: filter 150ms;
+  }
+  .arch-in {
+    display: flex;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 0 8px;
+    color: #fff;
+    font: 600 15px/1 var(--font-sans);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .arch-icons {
+    display: inline-flex;
+    gap: 4px;
+  }
+  .arch-node {
+    cursor: pointer;
+    outline: none;
+  }
+  .arch-node:hover > rect,
+  .arch-node:focus-visible > rect {
+    filter: brightness(1.15);
+  }
+  .arch-node:focus-visible > rect {
+    stroke: var(--foreground);
+    stroke-width: 2;
+  }
+  /* while a node is focused, everything not connected to it steps back */
+  .is-focus .arch-edges path {
+    opacity: 0.2;
+  }
+  .is-focus .arch-edges path.on {
+    opacity: 1;
+    stroke: var(--link);
+    stroke-width: 2.4;
+  }
+  .is-focus .arch-node {
+    opacity: 0.4;
+    transition: opacity 150ms;
+  }
+  .is-focus .arch-node.near {
+    opacity: 1;
+  }
+  .arch-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    background: var(--tone);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .arch-edges path,
+    .arch-node,
+    .arch-node > rect {
+      transition: none;
+    }
+  }
+</style>

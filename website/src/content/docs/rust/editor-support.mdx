@@ -18,7 +18,34 @@ A TextMate injection grammar on `source.rust`, so it works next to rust-analyzer
 - `class="..."` strings, with every Tailwind token and variant scoped separately, and bare Tailwind attributes (`<div p-4 bg-[#4772b3]>`);
 - `{expr}` embeds as Rust, string text children and comments.
 
-It also adds snippets (`rsx`, `component`, `rsxfor`, `rsxif`, `rsxmatch`, `usestate` and more) and Tailwind class completion inside `class="..."`. Rust outside these macros is untouched. Install it from a `.vsix` built with `npx @vscode/vsce package` in `addons/bui-vscode`.
+It also adds snippets (`rsx`, `component`, `rsxfor`, `rsxif`, `rsxmatch`, `usestate` and more) and Tailwind class completion inside `class="..."`. Rust outside these macros is untouched.
+
+### Install it
+
+- **VS Code:** open the Extensions view (<Kbd keys="Ctrl+Shift+X" />, <Kbd keys="Cmd+Shift+X" /> on macOS), search for **BUI rsx!** and click **Install**. Or from a terminal: `code --install-extension ppmpreetham.bui-rsx`.
+- **VSCodium, Cursor and other editors that use Open VSX:** search for **BUI rsx!** in their extensions view, or run `codium --install-extension ppmpreetham.bui-rsx` (`cursor --install-extension ...` for Cursor).
+- **Without a store** (an offline machine, or a locked-down one): download `bui-rsx-<version>.vsix` from the [latest BUI rsx! release](https://github.com/ppmpreetham/BUI/releases?q=bui-vscode&expanded=true), then run `code --install-extension bui-rsx-<version>.vsix`, or choose **⋯ > Install from VSIX...** at the top of the Extensions view.
+
+Updates arrive through the store like any extension's. You don't need the repository, Node.js or a Rust toolchain to install it.
+
+<details>
+<summary>Build it from source instead</summary>
+
+With Node.js 18 or newer and a clone of the repository:
+
+```sh
+cd BUI/addons/bui-vscode
+npx @vscode/vsce package
+code --install-extension bui-rsx-0.1.0.vsix
+```
+
+</details>
+
+### Check that it works
+
+Open any `.rs` file in a project that uses `blenderui` and type `rsx`, then <Kbd keys="Tab" />: the snippet expands to an `rsx! { ... }` block. Inside it, tags and attributes get their own colours, and typing inside `class="` offers Tailwind classes. Keep [rust-analyzer](https://rust-analyzer.github.io) installed too: it handles the Rust, and this extension only adds to its highlighting.
+
+To remove it, find **BUI rsx!** in the Extensions view and choose **Uninstall**.
 
 ## Zed (`addons/bui-zed`)
 
@@ -28,7 +55,29 @@ Zed extensions can't extend the built-in Rust injections, which hardcode macro n
 - Rust and `.rsx` snippets;
 - partial `view!` highlighting if you also install Zed's Leptos RSTML extension (its grammar errors on bare Tailwind attributes, so the highlighting degrades around them).
 
-Install it with `zed: install dev extension` and pick `addons/bui-zed`.
+### Install it
+
+The extension isn't in Zed's extension registry yet, so you install it as a *dev extension* from a copy of the repository. You need Git and an internet connection: Zed downloads the grammar and compiles it itself.
+
+<Steps>
+
+1. **Get the repository.**
+
+   ```sh
+   git clone --depth 1 https://github.com/ppmpreetham/BUI
+   ```
+
+2. **Install the folder as a dev extension.** In Zed, open the command palette (<Kbd keys="Ctrl+Shift+P" />, <Kbd keys="Cmd+Shift+P" /> on macOS), run **zed: install dev extension**, and pick the `BUI/addons/bui-zed` folder.
+
+3. **Wait for the grammar.** The first time, Zed fetches the grammar from GitHub (at the commit pinned in `extension.toml`) and builds it, which takes a few seconds. **BUI RSX** then shows up under the dev extensions on the Extensions page (**zed: extensions**).
+
+</Steps>
+
+### Check that it works
+
+Create a file ending in `.rsx` and write some markup, such as `<div p-4 class="rounded">{count}</div>`: the tags, the Tailwind attribute and the Rust inside `{...}` get their own colours, and the language picker in the status bar shows **BUI RSX**. In a `.rs` file, type `rsx` or `bcomp` and accept the snippet.
+
+To update, pull the repository and click **Rebuild** next to BUI RSX on the Extensions page. To remove it, click **Uninstall** there. Keep the cloned folder while the extension is installed: Zed loads it from there.
 
 ## Language servers
 

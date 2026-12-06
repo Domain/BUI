@@ -3,7 +3,7 @@ title: Platforms
 description: What runs where. The full matrix of operating systems, languages, renderers and packages, with notes and requirements for Windows, Linux and macOS.
 section: Reference
 order: 30
-sources: ["README.md", "docs/getting-started.md", "docs/publishing.md", "docs/javascript.md", "pyproject.toml", ".github/workflows/wheels.yml", "kit/CMakeLists.txt", "gpu/CMakeLists.txt", "bindings/node/package.json", "bindings/rust/Cargo.toml", "CONTRIBUTING.md", "CHANGELOG.md"]
+sources: ["README.md", "docs/getting-started.md", "docs/publishing.md", "docs/javascript.md", "pyproject.toml", ".github/workflows/wheels.yml", "kit/CMakeLists.txt", "gpu/CMakeLists.txt", "bindings/node/package.json", "bindings/rust/Cargo.toml", "CONTRIBUTING.md", "CHANGELOG.md", "bindings/lua/README.md", "bindings/d/README.md", "bindings/go/README.md", "bindings/ruby/README.md"]
 ---
 
 BUI runs on Windows, Linux and macOS. Windows and Linux are fully supported; macOS works with a few honest caveats. Here's the whole picture, so you can tell in one glance whether your setup is covered.
@@ -18,6 +18,8 @@ BUI runs on Windows, Linux and macOS. Windows and Linux are fully supported; mac
 | JavaScript and React | Works: prebuilt on npm | Works: prebuilt on npm (glibc 2.35+) | Headless |
 | C, C++, Dear ImGui | Works | Works | Works |
 | C# (.NET 8+) | Works | Works | Works |
+| Lua, Ruby | Works | Works | Works |
+| Go, D | Works | Works | Untested |
 | Renderer | CPU raster, or GPU (Direct3D 11; Direct3D 12 opt-in) | CPU raster, or GPU (OpenGL 3.3) | CPU raster |
 | HiDPI | Per-monitor DPI | `Xft.dpi` | Retina (backing scale) |
 | Images | All [built-in formats](/docs/concepts/images); decode threads; GPU atlas | All built-in formats; decode threads; GPU atlas | All built-in formats; decode threads (CPU raster) |
@@ -63,6 +65,10 @@ The GPU renderer on Metal (or the OpenGL backend), and Node windows on the main 
 | `@blender-ui/native`, `@blender-ui/react` on npm | Windows x64, Linux x64 (glibc 2.35+), macOS arm64 and x64 (headless) | Node.js 18 or newer, or Bun. One package per platform (`@blender-ui/native-<platform>`), installed as an optional dependency. Elsewhere, build the addon from source. |
 | `blenderui` on crates.io | Any platform with CMake and a C compiler | `cargo add blenderui`; the C kit is compiled on first build. Rust 1.88 or newer. `blenderui-imgui` (Dear ImGui) is published too, next to the smaller crates `blenderui` builds on (`blenderui-sys`, `-macros`, `-tailwind`, `-paint`, `-table`, `-vlist`). |
 | `BlenderUI` on NuGet | Windows x64, Linux x64, macOS arm64 and x64 | .NET 8 or newer; the native kit ships in the package. |
+| `blenderui` on LuaRocks | Windows, Linux, macOS (builds from source) | Lua 5.4, CMake and a C and C++20 compiler; on Linux the X11 headers for native windows. |
+| `blenderui` on code.dlang.org (DUB) | Windows, Linux; macOS untested (builds from source) | A D compiler with DUB, CMake and a C compiler. The first build compiles the C kit into DUB's package cache. |
+| The `blenderui` gem | Windows, Linux, macOS (builds from source) | Ruby 3.1+, CMake 3.20+ and a C and C++20 compiler; on Windows, RubyInstaller with its MSYS2 development kit. |
+| Go module (`bindings/go`) | Windows, Linux; macOS untested | Used from a checkout with a `replace`; `go generate` builds the C kit. Go 1.22+ with cgo and gcc or clang (MinGW-w64 on Windows). |
 | C and C++ (CMake) | Windows, Linux, macOS | CMake 3.20+, a C11 and C++20 compiler. |
 
 ## Requirements at a glance
@@ -74,6 +80,10 @@ The GPU renderer on Metal (or the OpenGL backend), and Node windows on the main 
 | JavaScript | Node.js 18+ or Bun |
 | C / C++ | CMake 3.20+, a C11 and C++20 compiler (MSVC, GCC or MinGW-w64, Clang); X11 headers on Linux |
 | C# | .NET 8 or newer (the `BlenderUI` package), or the shared kit built with `-DBUI_BUILD_CSHARP_BINDINGS=ON` |
+| Lua | Lua 5.4, LuaRocks, CMake, a C and C++20 compiler; X11 headers on Linux |
+| D | A D compiler with DUB, CMake, a C compiler |
+| Go | Go 1.22+ with cgo, CMake, gcc or clang (MinGW-w64 gcc on Windows); X11 headers on Linux |
+| Ruby | Ruby 3.1+, CMake 3.20+, a C and C++20 compiler; X11 headers on Linux |
 
 ## Not yet
 

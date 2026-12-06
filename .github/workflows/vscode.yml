@@ -1,0 +1,92 @@
+# Release the VS Code extension (addons/bui-vscode, "BUI rsx!") on its own, apart from BUI's releases:
+#
+#   bump "version" in addons/bui-vscode/package.json, add it to its CHANGELOG.md, then
+#   git tag bui-vscode-v0.1.0 && git push origin bui-vscode-v0.1.0
+#
+# The tag must not start with "v": release.yml, wheels.yml and cli.yml run on v* tags.
+#
+#   tag bui-vscode-v*  : package the .vsix, attach it to a GitHub Release (not marked "latest", so BUI's
+#                        own release stays the latest), and publish it to the stores that are set up
+#   manual run         : package and check only; nothing is published
+#
+# One-time setup (repository Settings > Secrets and variables > Actions), see docs/publishing.md:
+#   VSCE_PAT   an Azure DevOps personal access token (Marketplace > Manage scope) for the publisher
+#              "ppmpreetham", for the Visual Studio Marketplace
+#   OVSX_PAT   an open-vsx.org access token, for Open VSX (VSCodium, Cursor, Gitpod ...)
+# Without a token that store is skipped with a warning; the GitHub Release still gets the .vsix.
+# A version that is already on a store is skipped, so a failed run can be re-run.
+
+name: vscode
+
+on:
+  push:
+    tags: ["bui-vscode-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extension:
+    name: BUI rsx! (VS Code)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the GitHub Release
+    defaults:
+      run:
+        working-directory: addons/bui-vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The tag matches package.json
+        id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "bui-vscode-v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json version $version"; exit 1
+          fi
+          grep -q "^## $version\$" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $version' section"; exit 1; }
+      - name: Package
+        run: npx --yes @vscode/vsce@3.9.2 package --out "bui-rsx-${{ steps.version.outputs.version }}.vsix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: addons/bui-vscode/*.vsix
+
+      - name: GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          notes=$(awk -v v="## $VERSION" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md)
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "bui-rsx-$VERSION.vsix" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "bui-rsx-$VERSION.vsix" --verify-tag --latest=false \
+              --title "BUI rsx! for VS Code $VERSION" \
+              --notes "$(printf 'Install: search for **BUI rsx!** in VS Code or Open VSX, or download the .vsix below and run `code --install-extension bui-rsx-%s.vsix`.\n\n%s' "$VERSION" "$notes")"
+          fi
+
+      - name: Visual Studio Marketplace
+        if: github.ref_type == 'tag'
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "::warning::VSCE_PAT is not set: not published to the Marketplace (docs/publishing.md, 'VS Code extension')"; exit 0
+          fi
+          npx --yes @vscode/vsce@3.9.2 publish --packagePath bui-rsx-*.vsix --skip-duplicate
+
+      - name: Open VSX
+        if: github.ref_type == 'tag'
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "::warning::OVSX_PAT is not set: not published to Open VSX (docs/publishing.md, 'VS Code extension')"; exit 0
+          fi
+          npx --yes ovsx@1.4.0 publish bui-rsx-*.vsix --skip-duplicate

@@ -36,10 +36,20 @@ Ordinary Rust outside these macros is untouched. The extension is a TextMate inj
 - A bare attribute is highlighted as a Tailwind utility unless it is a known HTML boolean attribute or `data-*` / `aria-*`.
 - Markup inside `{...}` is detected by a `<tag` not preceded by an identifier character, so `a <b` written without a space after `<` in a comparison can be mistaken for a tag.
 
-## Build
+## Install
+
+- **VS Code:** search for **BUI rsx!** in the Extensions view, or run `code --install-extension ppmpreetham.bui-rsx`.
+- **VSCodium, Cursor and other editors that use Open VSX:** search for **BUI rsx!** there, or run `codium --install-extension ppmpreetham.bui-rsx`.
+- **No store:** download `bui-rsx-<version>.vsix` from the [latest BUI rsx! release](https://github.com/ppmpreetham/BUI/releases?q=bui-vscode&expanded=true) and run `code --install-extension bui-rsx-<version>.vsix` (or Extensions view > ... > Install from VSIX...).
+
+## Build from source
 
 ```
 npx @vscode/vsce package
 ```
 
 then install the resulting `.vsix` with `code --install-extension bui-rsx-0.1.0.vsix`.
+
+## Releasing (maintainers)
+
+Bump `version` in `package.json`, add it to `CHANGELOG.md`, then push a tag `bui-vscode-v<version>`. `.github/workflows/vscode.yml` packages the `.vsix`, attaches it to a GitHub Release, and publishes it to the Marketplace and Open VSX (see `docs/publishing.md`, "VS Code extension").

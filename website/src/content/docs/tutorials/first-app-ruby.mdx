@@ -1,0 +1,162 @@
+---
+title: Your first app, in Ruby
+sidebarLabel: First app (Ruby)
+description: "Read counter.rb line by line (a count, three buttons and two key bindings in a native window) and learn how the blenderui gem builds an interface from blocks."
+section: Tutorials
+order: 120
+languages: ["ruby"]
+badges: ["10 minutes", "Beginner"]
+sources: ["bindings/ruby/README.md", "bindings/ruby/examples/counter.rb", "bindings/ruby/examples/hello.rb", "bindings/ruby/lib/bui.rb", "bindings/ruby/lib/bui/builder.rb", "bindings/ruby/lib/bui/window.rb", "bindings/ruby/lib/bui/context.rb", "bindings/ruby/lib/bui/node.rb", "bindings/ruby/ext/bui/bui_context.c", "bindings/ruby/ext/bui/bui_window.c", "bindings/ruby/ext/bui/bui_ext.c"]
+---
+
+The `blenderui` gem gives Ruby programs Blender's interface: its widgets, its layout and the way they feel to use. It's a C extension, so it draws in a native window with no browser anywhere.
+
+This tutorial reads `bindings/ruby/examples/counter.rb` from top to bottom. It's about 50 lines: a number, three buttons that change it, and the arrow keys bound to it too. Along the way you'll meet the four things every BUI app in Ruby uses: the builder, nodes, the window and the loop.
+
+<Callout type="note" title="What you need">
+A clone of the repository, Ruby 3.1 or newer, CMake 3.20 or newer and a C and C++20 compiler. On Linux, also the X11 headers (`libx11-dev`). On Windows, RubyInstaller with its MSYS2 devkit. See [installation](../../start/installation/).
+</Callout>
+
+## Build and run it
+
+```sh
+cd bindings/ruby
+bundle install
+rake compile
+ruby -Ilib examples/counter.rb
+```
+
+`rake compile` builds BUI's C kit and the extension into `lib/bui/`. The first time takes a minute. `-Ilib` tells Ruby to look in `lib/`, so `require "bui"` finds the gem you just built.
+
+A window titled **Counter** opens. Click the buttons, or press <Kbd>Up</Kbd> and <Kbd>Down</Kbd>, and the number changes.
+
+<Figure
+  shot="ruby-counter"
+  alt="A counter: a bold 3 above three buttons (Decrement, Reset, Increment) and a line saying the arrow keys count too"
+  caption="<code>counter.rb</code>, rendered with <code>--screenshot</code>."
+/>
+
+## The code, line by line
+
+<Steps>
+
+1. **Load the gem.**
+
+   ```ruby
+   require "bui"
+   ```
+
+   The gem is called `blenderui`, but you require `bui`. Everything lives in the `BUI` module.
+
+2. **Make a class for the state.**
+
+   ```ruby
+   class Counter
+     attr_reader :count
+   ```
+
+   The count is plain Ruby state: an instance variable with a reader. BUI doesn't need a special kind of variable. You change the widgets yourself when the state changes, as you'll see in step 5.
+
+3. **Build the widgets with blocks.**
+
+   ```ruby
+   def initialize(ui)
+     @count = 0
+     ui.column padding: 16, spacing: 8 do |col|
+       @shown = col.label "0", text_align: "center", bold: true
+       col.row spacing: 4 do |row|
+         row.button("Decrement") { self.count = count - 1 }
+         row.button("Reset") { self.count = 0 }
+         row.button("Increment") { self.count = count + 1 }
+       end
+       col.label "Up and Down count too", text_align: "center"
+     end
+   end
+   ```
+
+   `ui` is a `BUI::Builder`. It turns nested blocks into a tree of widgets:
+
+   - **Containers take their children in a block.** `column` stacks its children top to bottom, `row` puts them side by side.
+   - **Widgets take their handler in a block.** The block given to `button` runs on each click.
+   - **Keyword options are the widget's properties**, by name: `padding:`, `spacing:`, `text_align:`, `bold:`. A name the widget doesn't have raises `ArgumentError`, so a typo fails on the line you made it.
+   - **Every call returns the node it made.** `@shown` keeps the first label, so a click can change its text later.
+
+   Each block here takes an argument (`|col|`, `|row|`). That matters. A block with no argument runs with the builder as `self`, which is handy for short scripts. A block with one argument gets the builder passed in instead, and `self` stays your `Counter`. That's why the button blocks can call `count` and `self.count =` on the counter.
+
+4. **Update the label when the count changes.**
+
+   ```ruby
+   def count=(n)
+     @count = n
+     @shown.text = n.to_s
+   end
+   ```
+
+   The setter stores the new count and writes it into the label. `text=` sets the label's `text` property, and BUI redraws only what changed. Every button, and the key bindings below, go through this one method.
+
+5. **Open a window and run.**
+
+   ```ruby
+   BUI.app do
+     win = window("Counter", width: 300, height: 120)
+     counter = Counter.new(BUI::Builder.new(win.root))
+     win.context.bind("Up") { counter.count += 1 }
+     win.context.bind("Down") { counter.count -= 1 }
+   end
+   ```
+
+   - `BUI.app` runs its block, then runs the window loop until the last window closes, then frees the windows it made. It raises `BUI::Error` if there's no window system (`BUI.window_supported?` tells you first).
+   - `window` opens a native window: Win32 on Windows, X11 or Wayland on Linux, Cocoa on macOS. With no `root:` of its own, it makes a `"column"` node as its root and frees it with the window.
+   - `BUI::Builder.new(win.root)` makes a builder that adds to that root, and `Counter.new` builds into it.
+   - `win.context` is the window's `BUI::Context`: the object that owns the tree's input, focus and rendering. `bind("Up") { ... }` runs the block when that key is pressed. Combinations work too, like `bind("ctrl+s")`.
+
+6. **Or render without a window.**
+
+   ```ruby
+   if (at = ARGV.index("--screenshot"))
+     scale = ENV.fetch("BUI_UI_SCALE", "1").to_f
+     BUI.scale = scale
+     root = BUI::Node.new("column")
+     Counter.new(BUI::Builder.new(root)).count = 3
+     BUI::Context.open(root) do |ctx|
+       raster = BUI::Raster.new((300 * scale).round, (100 * scale).round)
+       ctx.render(raster, full: true)
+       raster.save_png(ARGV.fetch(at + 1))
+     end
+     root.free
+     exit
+   end
+   ```
+
+   This part sits above `BUI.app` in the file, and only runs with `--screenshot counter.png`. It's how the picture on this page was made.
+
+   - `BUI::Node.new("column")` makes a node by type name. Nodes you make are yours until they join a tree, so the script frees `root` at the end.
+   - `BUI::Context.open(root)` makes a context without a window, and frees it after the block (not the tree).
+   - `ctx.render(raster, full: true)` draws one whole frame into a `BUI::Raster`, an image in memory, and `save_png` writes it to a file.
+   - `BUI.scale` sets the UI scale, read here from `BUI_UI_SCALE`.
+
+   Tests use the same pieces: render once, then `ctx.click(x, y)` like a user would.
+
+</Steps>
+
+## Going further
+
+- **Skip the builder.** `examples/hello.rb` makes the same kind of window from plain nodes: `BUI::Node.new("slider").set(label: "Size", min: 0, max: 10, value: 2.5)`, `root << size`, and `on_change { |e| ... }` for events.
+- **Change a window from another thread.** The kit belongs to the thread that loaded the gem. From any other thread, use `win.update { ... }` or `BUI.on_main { ... }`; a direct call raises `BUI::Error`.
+- **Switch themes.** `BUI.theme = "light"` swaps Blender's dark theme for its light one.
+
+Not there yet in the gem: video, custom-drawn nodes, the animation engine and Dear ImGui. It isn't Ractor-safe, because the kit has one thread.
+
+## Next steps
+
+<CardGrid>
+  <Card title="BUI for Ruby" href="docs/ruby/overview/" icon="book" kicker="Ruby">
+    Nodes, events, windows, threads and headless tests.
+  </Card>
+  <Card title="Build with blocks" href="docs/ruby/builder/" icon="layers" kicker="Ruby">
+    Every builder method: panels, sliders, text fields, drop-downs and menus.
+  </Card>
+  <Card title="Themes" href="docs/concepts/theming/" icon="palette" kicker="Concepts">
+    Blender's two themes, and theme files of your own.
+  </Card>
+</CardGrid>

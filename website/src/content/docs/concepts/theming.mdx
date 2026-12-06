@@ -4,7 +4,7 @@ sidebarLabel: Theming
 description: Blender's Dark and Light themes in BUI, how to switch between them from every language, how to write your own theme file, where the colors come from, and what else you can change.
 section: Concepts
 order: 70
-sources: ["kit/include/BUI_kit.h", "kit/intern/kit_theme_presets.c", "kit/intern/kit_core.c", "kit/intern/kit_draw.c", "kit/intern/kit_intern.h", "kit/intern/kit_icons_svg.c", "kit/intern/kit_theme.c", "kit/intern/kit_json.c", "tools/gen_theme_keys.py", "docs/theming.md", "docs/theme-keys.md", "docs/themes/catppuccin.json", "tests/theme_file_test.c", "bindings/python/bui/__init__.py", "bindings/python/bui/theme.py", "bindings/python/tests/test_theme.py", "bindings/rust/blenderui/src/lib.rs", "bindings/rust/blenderui/src/window.rs", "bindings/rust/blenderui/tests/theme.rs", "bindings/node/index.d.ts", "bindings/react/index.js", "bindings/imgui/imgui_bui_style.cpp", "docs/getting-started.md", "docs/tkinter.md", "docs/components.md"]
+sources: ["bindings/lua/src/bui_lua.c", "bindings/d/source/bui/theme.d", "bindings/go/bui/theme.go", "bindings/ruby/ext/bui/bui_ext.c", "bindings/csharp/src/Bui/Interop/Native.g.cs", "kit/include/BUI_kit.h", "kit/intern/kit_theme_presets.c", "kit/intern/kit_core.c", "kit/intern/kit_draw.c", "kit/intern/kit_intern.h", "kit/intern/kit_icons_svg.c", "kit/intern/kit_theme.c", "kit/intern/kit_json.c", "tools/gen_theme_keys.py", "docs/theming.md", "docs/theme-keys.md", "docs/themes/catppuccin.json", "tests/theme_file_test.c", "bindings/python/bui/__init__.py", "bindings/python/bui/theme.py", "bindings/python/tests/test_theme.py", "bindings/rust/blenderui/src/lib.rs", "bindings/rust/blenderui/src/window.rs", "bindings/rust/blenderui/tests/theme.rs", "bindings/node/index.d.ts", "bindings/react/index.js", "bindings/imgui/imgui_bui_style.cpp", "docs/getting-started.md", "docs/tkinter.md", "docs/components.md"]
 ---
 
 BUI looks like Blender because it uses Blender's themes: the same grays, the same blue for selection, the same rounded corners and the same icons. That's what makes a BUI tool feel instantly familiar to the millions of people who use Blender.
@@ -87,6 +87,49 @@ ImGui_ImplBUI_StyleBlender();   // re-read the theme's colors into ImGui's style
 ```
 
 `ImGui_ImplBUI_StyleBlender()` copies the active theme's colors when you call it, so call it again after switching.
+
+</Tab>
+<Tab label="Lua">
+
+```lua
+local bui = require("bui")
+
+bui.set_theme("light")   -- false for an unknown name
+bui.theme_name()         -- "light"
+```
+
+</Tab>
+<Tab label="D">
+
+```d
+import bui;
+
+setTheme("light");       // false for an unknown name
+auto name = themeName(); // "light"
+```
+
+</Tab>
+<Tab label="C#">
+
+The C# binding has no theme method of its own yet. Set `BUI_THEME=light` before the app starts (below), or call the kit directly from `unsafe` code: `Bui.Interop.Native.BK_set_theme(...)` takes the name as a null-terminated UTF-8 `sbyte*`.
+
+</Tab>
+<Tab label="Go">
+
+```go
+bui.SetTheme("light") // false for an unknown name
+bui.ThemeName()       // "light"
+bui.ThemeMode()       // the built-in theme it's based on: "dark" or "light"
+```
+
+</Tab>
+<Tab label="Ruby">
+
+```ruby
+BUI.theme = "light"   # ArgumentError for an unknown name
+BUI.theme             # "light"
+BUI.themes            # every theme you can pick
+```
 
 </Tab>
 </LangTabs>
@@ -261,6 +304,32 @@ bui.load_theme("my-themes.json")        -- a path, or the JSON text; nil, messag
 bui.set_theme("My Dark")
 bui.set_theme_color("button.background", 1, 0, 0)
 bui.set_theme_value("button.border.width", 3)
+```
+
+</Tab>
+<Tab label="D">
+
+```d
+loadThemeFile("my-themes.json");   // how many themes it added, or -1
+setTheme("My Dark");
+```
+
+</Tab>
+<Tab label="Go">
+
+```go
+if _, err := bui.LoadThemeFile("my-themes.json"); err != nil {
+	log.Fatal(err)
+}
+bui.SetTheme("My Dark")
+```
+
+</Tab>
+<Tab label="Ruby">
+
+```ruby
+BUI.load_theme_file("my-themes.json")
+BUI.theme = "My Dark"
 ```
 
 </Tab>

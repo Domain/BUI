@@ -8,7 +8,10 @@
   "engines": { "vscode": "^1.75.0" },
   "categories": ["Programming Languages", "Snippets"],
   "keywords": ["rust", "rsx", "bui", "blenderui", "tailwind"],
-  "repository": { "type": "git", "url": "https://github.com/ppmpreetham/BUI" },
+  "icon": "images/icon.png",
+  "repository": { "type": "git", "url": "https://github.com/ppmpreetham/BUI", "directory": "addons/bui-vscode" },
+  "homepage": "https://bui.preetham.top/docs/rust/editor-support/",
+  "bugs": { "url": "https://github.com/ppmpreetham/BUI/issues" },
   "main": "./src/extension.js",
   "activationEvents": ["onLanguage:rust"],
   "contributes": {

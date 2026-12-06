@@ -1,0 +1,21 @@
+---
+/**
+ * One of examples/animation/*.js, read from the repository at build time, beside its live preview.
+ *
+ *   <AnimExample name="hero" />
+ */
+import { Code } from "astro-expressive-code/components";
+import AnimPreview from "./AnimPreview.astro";
+
+interface Props {
+  name: string;
+}
+const { name } = Astro.props;
+const sources = import.meta.glob<string>("../../../../examples/animation/*.js", { query: "?raw", import: "default", eager: true });
+const code = sources[`../../../../examples/animation/${name}.js`];
+if (!code) throw new Error(`AnimExample: no examples/animation/${name}.js`);
+---
+
+<AnimPreview demo={`examples/${name}`}>
+  <Code code={code} lang="js" title={`examples/animation/${name}.js`} />
+</AnimPreview>
