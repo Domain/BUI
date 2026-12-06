@@ -746,6 +746,15 @@ private void testTabs() {
           "the last tab is scrolled into the window");
     check(firstX < box[0], "the first tab is off the left edge");
 
+    // The arrow at the left edge walks the strip towards its first tabs, and a
+    // press in it is not a tab selection.
+    const float endX = lastX;
+    narrowContext.press(cast(int) (box[0] + 10), cast(int) (box[1] + 10), 0);
+    narrowContext.release(cast(int) (box[0] + 10), cast(int) (box[1] + 10), 0);
+    narrowContext.render(narrowRaster, true);
+    check(lastX > endX, "the left arrow walks the strip towards its first tab");
+    check(narrow.num("current") == 7, "a press in an arrow does not select a tab");
+
     narrow.set("current", 0);
     narrowContext.render(narrowRaster, true);
     check(firstX >= box[0] && firstX < box[0] + 40,

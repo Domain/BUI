@@ -1090,11 +1090,22 @@ static void tab_geom_at(BKNode *n, int i, int x, TabBox *b)
   }
 }
 
+/* A strip wider than its window grows two arrow boxes at its edges: the tabs
+ * scroll between them, and neither side eats into a tab's space. */
+static int tabs_arrow_w(BKNode *n)
+{
+  int total = 0;
+  for (int k = 0; k < n->items.n; k++) {
+    total += tab_width(n, k) + 2;
+  }
+  return total > n->w ? tab_h(n) : 0;
+}
+
 /* Where tab `i` is: walk the widths before it, then its own parts. The strip
- * scrolls under a fixed window: every box moves by the same offset. */
+ * scrolls under a fixed window between the two arrows. */
 static void tab_geom(BKNode *n, int i, TabBox *b)
 {
-  int x = n->x - tabs_scroll(n);
+  int x = n->x + tabs_arrow_w(n) - tabs_scroll(n);
   for (int k = 0; k < n->items.n && k < i; k++) {
     x += tab_width(n, k) + 2;
   }
@@ -1114,7 +1125,7 @@ static int tabs_total_w(BKNode *n)
 /* The furthest the strip can move before its last tab reaches the right edge. */
 static int tabs_max_scroll(BKNode *n)
 {
-  return BK_MAX(0, tabs_total_w(n) - n->w);
+  return BK_MAX(0, tabs_total_w(n) - (n->w - 2 * tabs_arrow_w(n)));
 }
 
 /* Keep the current tab inside the window: a tab opened at the far end, or one
@@ -1124,14 +1135,15 @@ static void tabs_reveal(BKNode *n)
   if (n->current < 0 || n->current >= n->items.n) {
     return;
   }
+  const int arrow = tabs_arrow_w(n);
   TabBox b;
   tab_geom(n, n->current, &b);
   int s = tabs_scroll(n);
-  if (b.x < n->x) {
-    s -= n->x - b.x;
+  if (b.x < n->x + arrow) {
+    s -= n->x + arrow - b.x;
   }
-  else if (b.x + b.w > n->x + n->w) {
-    s += b.x + b.w - (n->x + n->w);
+  else if (b.x + b.w > n->x + n->w - arrow) {
+    s += b.x + b.w - (n->x + n->w - arrow);
   }
   tabs_scroll_set(n, BK_CLAMP(s, 0, tabs_max_scroll(n)));
 }
@@ -1172,7 +1184,8 @@ static void tabs_arrange(BKNode *n)
 
 static int tabs_tab_at(BKNode *n, int x, int y)
 {
-  if (y >= n->y + tab_h(n) || x < n->x || x >= n->x + n->w) {
+  const int arrow = tabs_arrow_w(n);
+  if (y >= n->y + tab_h(n) || x < n->x + arrow || x >= n->x + n->w - arrow) {
     return -1; /* a tab scrolled out of the window is not under the pointer */
   }
   for (int i = 0; i < n->items.n; i++) {
@@ -1199,14 +1212,15 @@ static int tabs_close_at(BKNode *n, int x, int y)
   if (!m || !m->close) {
     return -1;
   }
+  const int arrow = tabs_arrow_w(n);
   /* The close box is a square: a press below it, in the same column, is not
    * a close. */
   const int size = m->close_w;
   const int my = tab_mark_y(n, size);
-  if (y < my - 2 || y >= my + size + 2 || x < n->x || x >= n->x + n->w) {
+  if (y < my - 2 || y >= my + size + 2 || x < n->x + arrow || x >= n->x + n->w - arrow) {
     return -1;
   }
-  for (int i = 0, left = n->x - tabs_scroll(n); i < n->items.n; i++) {
+  for (int i = 0, left = n->x + arrow - tabs_scroll(n); i < n->items.n; i++) {
     TabBox b;
     tab_geom_at(n, i, left, &b);
     if (b.has_close && x >= b.close_x - 2 && x < b.close_x + size + 2) {
@@ -1226,8 +1240,40 @@ static BKNode *tabs_hit(BKNode *n, int x, int y)
   return page ? bk_hit(page, x, y) : NULL;
 }
 
+/* The two arrow boxes at the ends of an overflowing strip. `n->hot` uses the
+ * negative side of the tab index for them, so a hover needs no extra state. */
+#define TABS_ARROW_LEFT (-2)
+#define TABS_ARROW_RIGHT (-3)
+
+static int tabs_arrow_at(BKNode *n, int x, int y)
+{
+  const int arrow = tabs_arrow_w(n);
+  if (!arrow || y >= n->y + tab_h(n)) {
+    return 0;
+  }
+  if (x >= n->x && x < n->x + arrow) {
+    return TABS_ARROW_LEFT;
+  }
+  if (x >= n->x + n->w - arrow && x < n->x + n->w) {
+    return TABS_ARROW_RIGHT;
+  }
+  return 0;
+}
+
 static int tabs_press(BKNode *n, BKEvent *e)
 {
+  const int arrow = tabs_arrow_at(n, e->x, e->y);
+  if (arrow) {
+    const int arrow_w = tabs_arrow_w(n);
+    const int page = BK_MAX(1, n->w - 2 * arrow_w);
+    const int s = BK_CLAMP(tabs_scroll(n) + (arrow == TABS_ARROW_LEFT ? -page : page),
+                           0, tabs_max_scroll(n));
+    if (s != tabs_scroll(n)) {
+      tabs_scroll_set(n, s);
+      bk_invalidate(n);
+    }
+    return 1;
+  }
   const int closing = tabs_close_at(n, e->x, e->y);
   if (closing >= 0) {
     /* The host owns the page: it closes it, and takes the tab away. */
@@ -1240,7 +1286,8 @@ static int tabs_press(BKNode *n, BKEvent *e)
 
 static int tabs_move(BKNode *n, BKEvent *e)
 {
-  const int hot = tabs_tab_at(n, e->x, e->y);
+  const int arrow = tabs_arrow_at(n, e->x, e->y);
+  const int hot = arrow ? arrow : tabs_tab_at(n, e->x, e->y);
   if (hot != n->hot) {
     n->hot = hot;
     bk_invalidate(n);
@@ -1301,13 +1348,46 @@ static void tab_mark(BKNode *n, const TabMarks *m, bool icon, int i, int x, bool
   fn(icon ? m->icon_user : m->close_user, &mark);
 }
 
+/* One arrow at a strip's end: a chevron, dim where it would not move, lit
+ * under the pointer. */
+static void tab_scroll_arrow(BKNode *n, bool right)
+{
+  const int arrow = tabs_arrow_w(n);
+  if (!arrow) {
+    return;
+  }
+  const int th = tab_h(n);
+  const bool hot = n->hot == (right ? TABS_ARROW_RIGHT : TABS_ARROW_LEFT);
+  const float cx = right ? n->x + n->w - arrow * 0.5f : n->x + arrow * 0.5f;
+  const float cy = n->y + 2 + (th - 2) * 0.5f;
+  float c[4];
+  bk_rgba(hot ? bk_theme.tab.text_sel : bk_theme.tab.text, c);
+  c[3] *= 0.85f;
+  const float s = arrow * 0.2f;
+  const float lw = BK_MAX(1.4f, 0.09f * u());
+  if (right) {
+    bk_line(cx - s, cy - s, cx + s, cy, c, lw);
+    bk_line(cx + s, cy, cx - s, cy + s, c, lw);
+  }
+  else {
+    bk_line(cx + s, cy - s, cx - s, cy, c, lw);
+    bk_line(cx - s, cy, cx + s, cy + s, c, lw);
+  }
+}
+
 static void tabs_draw_strip(BKNode *n)
 {
   const int th = tab_h(n);
   const float rad = bk_widget_radius(&bk_theme.tab);
   const TabMarks *m = TABS_MARKS(n);
   const bool marked = tabs_marked(n);
+  const int arrow = tabs_arrow_w(n);
   float c[4];
+  /* Tabs live between the arrows: a scrolled tab paints up to their edge,
+   * never under the buttons. */
+  if (arrow) {
+    bk_clip_push(n->x + arrow, n->y, BK_MAX(0, n->w - 2 * arrow), th);
+  }
   for (int i = 0; i < n->items.n; i++) {
     TabBox b;
     tab_geom(n, i, &b);
@@ -1341,6 +1421,11 @@ static void tabs_draw_strip(BKNode *n)
       BKRect tr = bk_rect(b.x, n->y + 2, b.w, th - 2);
       bk_text_in(&tr, n->items.v[i], ink, BK_ALIGN_CENTER, false);
     }
+  }
+  if (arrow) {
+    bk_clip_pop();
+    tab_scroll_arrow(n, false);
+    tab_scroll_arrow(n, true);
   }
 }
 
