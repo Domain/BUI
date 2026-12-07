@@ -511,6 +511,35 @@ private void testMenus() {
     check(clicks == 1, "menu callback");
     check(context.popupCount() == 0, "menu closed after picking");
 
+    // Ten rows in a 120px window: the menu stops at the window edge and
+    // scrolls instead of losing its last rows. The down button walks one
+    // windowful, and a press on it is never a row.
+    auto tallRoot = new Node("frame");
+    auto tallContext = new Context(tallRoot);
+    auto tallRaster = new Raster(240, 120);
+    tallContext.openMenu(tallRoot, [new MenuItem("One", {}), new MenuItem("Two", {}),
+                                     new MenuItem("Three", {}), new MenuItem("Four", {}),
+                                     new MenuItem("Five", {}), new MenuItem("Six", {}),
+                                     new MenuItem("Seven", {}), new MenuItem("Eight", {}),
+                                     new MenuItem("Nine", {}), new MenuItem("Ten", {})],
+                         null, 10, 10);
+    check(tallContext.popupCount() == 1, "tall menu popup opened");
+    auto tallMenu = tallContext.popup(0);
+    tallContext.render(tallRaster, true);
+    const before = tallContext.menuRowRect(tallMenu, 0);
+    const box = tallMenu.rect();
+    check(before[1] + before[3] <= 120, "the menu stops at the window edge");
+    tallContext.press(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + box[3] - 7), 0);
+    tallContext.release(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + box[3] - 7), 0);
+    tallContext.render(tallRaster, true);
+    const after = tallContext.menuRowRect(tallMenu, 0);
+    check(after[1] < before[1], "the down button scrolls the menu");
+    check(tallContext.popupCount() == 1, "a press in the down button does not pick a row");
+    tallContext.closePopups();
+    tallRaster.free();
+    tallContext.free();
+    tallRoot.free();
+
     raster.free();
     context.free();
     root.free();

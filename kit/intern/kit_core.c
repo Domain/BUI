@@ -2145,6 +2145,7 @@ void bk_open_popup(BKContext *ctx, BKNode *popup, BKNode *owner, BKNode *parent_
     bk_ctx_dirty_rect(ctx, ctx->tip_rect);
   }
   if (ctx->win_w > 0) {
+    bk_menu_on_open(popup);
     bk_popup_place(popup, ctx->win_w, ctx->win_h);
   }
   bk_invalidate(popup);

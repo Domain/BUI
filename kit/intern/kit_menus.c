@@ -79,11 +79,16 @@ static BKPopupPlace *popup_place_of(BKNode *p)
   return (BKPopupPlace *)p->ext; /* every popup's ext starts with BKPopupPlace */
 }
 
+extern const BKClass bk_cls_menu;
+
 static void place_init(BKPopupPlace *pl)
 {
   pl->at_x = pl->at_y = PLACE_NONE;
   pl->side_x = pl->side_y = pl->side_xl = PLACE_NONE;
 }
+
+static void menu_popup_clip(BKNode *p, int *h);
+static void menu_fit_height(BKNode *p, int y, int win_h, int *h);
 
 void bk_popup_place(BKNode *p, int win_w, int win_h)
 {
@@ -94,6 +99,7 @@ void bk_popup_place(BKNode *p, int win_w, int win_h)
   BKPopupPlace *pl = popup_place_of(p);
   int w, h;
   bk_natural(p, &w, &h);
+  menu_popup_clip(p, &h);
   int x, y;
   const BKNode *o = p->parent;
   if (pl->side_x != PLACE_NONE) { /* submenu beside its row */
@@ -116,6 +122,7 @@ void bk_popup_place(BKNode *p, int win_w, int win_h)
     }
     x = BK_MAX(0, BK_MIN(ox, win_w - w));
   }
+  menu_fit_height(p, y, win_h, &h);
   bk_arrange(p, x, y, w, h);
 }
 
@@ -136,9 +143,59 @@ typedef struct MenuData {
   char *title, *current;
   char query[128];
   int from_row; /* row of the parent menu that opened this submenu */
+  int content_h; /* the full menu height, before the window clamped it */
+  bool fresh;    /* placed since the popup opened: start at the top row */
+  int arrow_press; /* 1/2 while a scroll button is held */
 } MenuData;
 
 #define MENU(n) ((MenuData *)(n)->ext)
+
+static int menu_max_scroll(const BKNode *n)
+{
+  return BK_MAX(0, MENU((BKNode *)n)->content_h - n->h);
+}
+
+static void menu_scroll_to(BKNode *n, int scroll)
+{
+  const int next = BK_CLAMP(scroll, 0, menu_max_scroll(n));
+  if (next != n->scroll) {
+    n->scroll = next;
+    bk_invalidate(n);
+  }
+}
+
+/* A menu taller than the window is clipped to the room below its anchor and
+ * scrolled with the wheel, the arrow keys, or the arrow buttons at its right
+ * edge. The browser-look popup keeps Chrome's own behaviour. */
+static void menu_popup_clip(BKNode *p, int *h)
+{
+  if (p->cls != &bk_cls_menu || BK_HTML(p)) {
+    return;
+  }
+  MenuData *m = MENU(p);
+  m->content_h = *h;
+  if (!m->fresh) {
+    p->scroll = 0;
+    m->fresh = true;
+  }
+}
+
+static void menu_fit_height(BKNode *p, int y, int win_h, int *h)
+{
+  if (p->cls != &bk_cls_menu || BK_HTML(p)) {
+    return;
+  }
+  /* Leave one row at the bottom so the scroll button is not under the
+   * status bar or the window edge. */
+  const int avail = win_h - BK_MAX(24, (int) (1.2f * u())) - y;
+  if (avail < 1) {
+    return;
+  }
+  if (*h > avail) {
+    *h = avail;
+  }
+  menu_scroll_to(p, p->scroll);
+}
 
 static BKMenuSpec *menu_items(BKNode *n, int *r_count)
 {
@@ -180,7 +237,7 @@ static void menu_row_geom(BKNode *n, int row, int *r_y, int *r_h)
 {
   int count;
   BKMenuSpec *items = menu_items(n, &count);
-  int y = menu_pad() + menu_title_h(n);
+  int y = menu_pad() + menu_title_h(n) - n->scroll;
   for (int i = 0; i < count; i++) {
     const int h = bk_menuspec_is_sep(&items[i]) ? menu_sep_h() : menu_row_h(n);
     if (i == row) {
@@ -196,6 +253,11 @@ static void menu_row_geom(BKNode *n, int row, int *r_y, int *r_h)
 
 static int menu_row_at(BKNode *n, int y)
 {
+  const int top = n->y + menu_pad() + menu_title_h(n);
+  const int bottom = n->y + n->h - menu_pad();
+  if (y < top || y >= bottom) {
+    return -1;
+  }
   int count;
   BKMenuSpec *items = menu_items(n, &count);
   for (int i = 0; i < count; i++) {
@@ -216,6 +278,50 @@ static bool menu_has_icons(BKMenuSpec *items, int count)
     }
   }
   return false;
+}
+
+/* 1: the up button, 2: the down button, 0: the menu body. The buttons sit in
+ * the right 14px of the content, where a row's shortcut text never reaches. */
+static int menu_arrow_at(BKNode *n, int x, int y)
+{
+  const int top = n->y + menu_pad() + menu_title_h(n);
+  const int bottom = n->y + n->h - menu_pad();
+  if (x < n->x + n->w - 14) {
+    return 0;
+  }
+  if (y >= top && y < top + 14 && n->scroll > 0) {
+    return 1;
+  }
+  if (y >= bottom - 14 && y < bottom && n->scroll < menu_max_scroll(n)) {
+    return 2;
+  }
+  return 0;
+}
+
+static void menu_arrow_scroll(BKNode *n, int dir)
+{
+  const int top = n->y + menu_pad() + menu_title_h(n);
+  const int bottom = n->y + n->h - menu_pad();
+  const int rows = BK_MAX(1, (bottom - top) / menu_row_h(n) - 1);
+  menu_scroll_to(n, n->scroll + dir * rows * menu_row_h(n));
+}
+
+/* Keep the row the keyboard landed on visible. */
+static void menu_ensure_hot(BKNode *n)
+{
+  if (n->hot < 0) {
+    return;
+  }
+  const int top = n->y + menu_pad() + menu_title_h(n);
+  const int bottom = n->y + n->h - menu_pad();
+  int ry, rh;
+  menu_row_geom(n, n->hot, &ry, &rh);
+  if (ry < top) {
+    menu_scroll_to(n, n->scroll - (top - ry));
+  }
+  else if (ry + rh > bottom) {
+    menu_scroll_to(n, n->scroll + (ry + rh - bottom));
+  }
 }
 
 /* -- browser look: a <select> popup -- */
@@ -518,6 +624,7 @@ static void menu_filter(BKNode *n)
     free(all);
   }
   n->hot = (m->query[0] && m->nfiltered) ? 0 : -1;
+  n->scroll = 0; /* a new filter starts at its first row */
   bk_relayout(n); /* before the placing: it reads the natural size */
   BKContext *ctx = bk_ctx(n);
   if (ctx) {
@@ -552,15 +659,40 @@ static int menu_move(BKNode *n, BKEvent *e)
 
 static int menu_press(BKNode *n, BKEvent *e)
 {
+  const int arrow = menu_arrow_at(n, e->x, e->y);
+  MENU(n)->arrow_press = arrow;
+  if (arrow) {
+    menu_arrow_scroll(n, arrow == 1 ? -1 : 1);
+    return 1;
+  }
   return 1;
 }
 
 static int menu_release(BKNode *n, BKEvent *e)
 {
+  if (MENU(n)->arrow_press) {
+    MENU(n)->arrow_press = 0;
+    return 1; /* the press was a scroll button, never a row */
+  }
+  if (menu_arrow_at(n, e->x, e->y)) {
+    return 1; /* a scroll button, not a row */
+  }
   const int row = menu_row_at(n, e->y);
   if (bk_contains(n, e->x, e->y) && row >= 0) {
     menu_pick(n, row);
   }
+  return 1;
+}
+
+static int menu_wheel(BKNode *n, BKEvent *e)
+{
+  if (menu_max_scroll(n) <= 0) {
+    return 0;
+  }
+  const int step = e->wheel_y != 0.0f
+    ? (int) e->wheel_y
+    : e->delta * 3 * menu_row_h(n);
+  menu_scroll_to(n, n->scroll - step);
   return 1;
 }
 
@@ -573,6 +705,7 @@ static void menu_step(BKNode *n, int d)
     i = i >= 0 ? (i + d + count) % count : (d > 0 ? 0 : count - 1);
     if (!bk_menuspec_is_sep(&items[i]) && items[i].enabled) {
       n->hot = i;
+      menu_ensure_hot(n);
       bk_invalidate(n);
       return;
     }
@@ -690,9 +823,15 @@ static void menu_draw(BKNode *n)
   }
   const bool icons = menu_has_icons(items, count);
   const int open_child = menu_child_row(n);
+  const int ctop = n->y + p + th;
+  const int cbot = n->y + n->h - p;
+  bk_clip_push(n->x, ctop, n->w, cbot - ctop);
   for (int i = 0; i < count; i++) {
     int ry, rh;
     menu_row_geom(n, i, &ry, &rh);
+    if (ry + rh <= ctop || ry >= cbot) {
+      continue; /* outside the scrolled view */
+    }
     BKMenuSpec *it = &items[i];
     BKRect row = bk_rect(n->x + p, ry, n->w - 2 * p, rh);
     if (bk_menuspec_is_sep(it)) {
@@ -745,6 +884,20 @@ static void menu_draw(BKNode *n)
               0.6f * uu);
     }
   }
+  bk_clip_pop();
+
+  if (menu_max_scroll(n) > 0) {
+    float ac[4];
+    bk_rgba(mi->text, ac);
+    ac[3] = 0.67f;
+    const float size = 0.32f * uu;
+    if (n->scroll > 0) {
+      bk_tria(n->x + n->w - 0.7f * uu, ctop + 0.55f * uu, 't', ac, size);
+    }
+    if (n->scroll < menu_max_scroll(n)) {
+      bk_tria(n->x + n->w - 0.7f * uu, cbot - 0.55f * uu, 'v', ac, size);
+    }
+  }
 }
 
 /* Search results read "Menu > Item" (UI_MENU_ARROW_SEP). The UI font has no
@@ -780,9 +933,19 @@ static void menu_free(BKNode *n)
   free(m);
 }
 
+void bk_menu_on_open(BKNode *menu)
+{
+  if (menu && menu->cls == &bk_cls_menu && MENU(menu)) {
+    menu->scroll = 0;
+    MENU(menu)->fresh = false;
+  }
+}
+
 void bk_menu_on_close(BKNode *menu)
 {
-  (void)menu;
+  if (menu && menu->cls == &bk_cls_menu && MENU(menu)) {
+    MENU(menu)->fresh = false;
+  }
 }
 
 /* Accessibility (a11y/a11y.c): the rows as menu items, and a reader picking or focusing one. */
@@ -844,6 +1007,7 @@ const BKClass bk_cls_menu = {.name = "menu", .a11y_role = BK_ROLE_MENU,
                              .press = menu_press,
                              .release = menu_release,
                              .move = menu_move,
+                             .wheel = menu_wheel,
                              .key = menu_key};
 
 BKNode *bk_menu_new(const BKMenuSpec *items, int n, const char *title, const char *current)
