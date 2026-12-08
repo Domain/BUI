@@ -3378,7 +3378,10 @@ static int in_BK_wheel(BKContext *ctx, int x, int y, int delta, float px, int mo
     }
     BKEvent e = make_event(ctx, n, x, y, mods);
     e.delta = delta;
-    e.wheel_y = px;
+    /* One axis per event: a sideways wheel/swipe says so in wheel_x and must
+     * not look like a vertical step to widgets that only read wheel_y. */
+    e.wheel_x = horizontal ? (px != 0.0f ? px : (float)delta) : 0.0f;
+    e.wheel_y = horizontal ? 0.0f : px;
     if (n == target) {
       bk_event(n, BK_EV_WHEEL, mods, &e);
     }

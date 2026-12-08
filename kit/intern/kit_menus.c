@@ -87,9 +87,11 @@ static void place_init(BKPopupPlace *pl)
   pl->side_x = pl->side_y = pl->side_xl = PLACE_NONE;
 }
 
+static BKMenuSpec *menu_items(BKNode *n, int *r_count);
 static void menu_popup_clip(BKNode *p, int *h);
 static void menu_fit_height(BKNode *p, int y, int win_h, int *h);
 static int menu_min_height(BKNode *p);
+static int menu_content_height(BKNode *n);
 
 void bk_popup_place(BKNode *p, int win_w, int win_h)
 {
@@ -111,7 +113,14 @@ void bk_popup_place(BKNode *p, int win_w, int win_h)
     x = BK_MAX(0, BK_MIN(pl->at_x, win_w - w));
     y = pl->at_y;
     if (y + h > win_h) {
-      y = BK_MAX(0, y - h);
+      /* A scrollable menu can keep its anchor: clipping it there still shows
+       * rows, and is better than jumping to the top of the window. Only flip
+       * when there is no room below for even one row. */
+      const int below = win_h - y;
+      const int need = (p->cls == &bk_cls_menu && !BK_HTML(p)) ? menu_min_height(p) : h;
+      if (below < need) {
+        y = BK_MAX(0, y - h);
+      }
     }
   }
   else { /* below the owner; flipped above when there is no room */
@@ -192,7 +201,9 @@ static void menu_popup_clip(BKNode *p, int *h)
     return;
   }
   MenuData *m = MENU(p);
-  m->content_h = *h;
+  /* The scroll range is the extent the rows are actually drawn at: `bk_natural`
+   * may include a font scale the row geometry does not. */
+  *h = m->content_h = menu_content_height(p);
   if (!m->fresh) {
     p->scroll = 0;
     m->wheel_frac = 0.0f;
@@ -214,6 +225,10 @@ static void menu_fit_height(BKNode *p, int y, int win_h, int *h)
     m->scrollable = false;
     if (p->scroll > 0) {
       p->scroll = 0;
+      BKContext *ctx = bk_ctx(p);
+      if (ctx) {
+        bk_close_popups_after(ctx, p); /* a child pointed at a row that moved */
+      }
       bk_invalidate(p);
     }
     return;
@@ -232,6 +247,10 @@ static void menu_fit_height(BKNode *p, int y, int win_h, int *h)
   const int max = BK_MAX(0, m->content_h - *h);
   if (p->scroll > max) {
     p->scroll = max;
+    BKContext *ctx = bk_ctx(p);
+    if (ctx) {
+      bk_close_popups_after(ctx, p); /* the parent's rows shifted under its child */
+    }
     bk_invalidate(p);
   }
 }
@@ -270,6 +289,22 @@ static int menu_sep_h_n(const BKNode *n)
 static int menu_title_h(BKNode *n)
 {
   return (MENU(n)->title || MENU(n)->query[0]) ? u() : 0;
+}
+
+/* The height the menu draws: padding, title, then every row or separator. This
+ * is also the extent the scrollbar travels over. */
+static int menu_content_height(BKNode *n)
+{
+  int count;
+  BKMenuSpec *items = menu_items(n, &count);
+  int h = 2 * menu_pad_blender() + menu_title_h(n);
+  for (int i = 0; i < count; i++) {
+    h += bk_menuspec_is_sep(&items[i]) ? menu_sep_h_n(n) : menu_row_h(n);
+  }
+  if (count == 0 && MENU(n)->query[0]) {
+    h += menu_row_h(n); /* "No results found" */
+  }
+  return h;
 }
 
 /* At least one row, with its padding and title. */
@@ -807,6 +842,9 @@ static int menu_wheel(BKNode *n, BKEvent *e)
     return 0;
   }
   MenuData *m = MENU(n);
+  if (e->wheel_x != 0.0f) {
+    return 0; /* sideways motion: the menu only scrolls vertically */
+  }
   const float step = e->wheel_y != 0.0f
     ? e->wheel_y
     : e->delta * 3.0f * menu_row_h(n);
