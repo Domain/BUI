@@ -212,6 +212,10 @@ static void menu_fit_height(BKNode *p, int y, int win_h, int *h)
   const int edge = win_h - y;
   if (edge < 1) {
     m->scrollable = false;
+    if (p->scroll > 0) {
+      p->scroll = 0;
+      bk_invalidate(p);
+    }
     return;
   }
   const int reserve = BK_MAX(24, (int) (1.2f * u()));
@@ -1109,6 +1113,7 @@ static int menu_a11y_do(BKNode *n, int item, int action)
   }
   if (action == BK_A11Y_FOCUS) {
     n->hot = item;
+    menu_ensure_hot(n);
     bk_invalidate(n);
     return 1;
   }
