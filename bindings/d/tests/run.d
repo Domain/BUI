@@ -528,7 +528,7 @@ private void testMenus() {
     tallContext.render(tallRaster, true);
     const before = tallContext.menuRowRect(tallMenu, 0);
     const box = tallMenu.rect();
-    check(before[1] + before[3] <= 120, "the menu stops at the window edge");
+    check(box[1] + box[3] <= 120, "the menu stops at the window edge");
     tallContext.press(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + 20), 0);
     tallContext.motion(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + box[3] - 8), 0);
     tallContext.release(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + box[3] - 8), 0);
@@ -536,8 +536,10 @@ private void testMenus() {
     const after = tallContext.menuRowRect(tallMenu, 0);
     check(after[1] < before[1], "dragging the scrollbar thumb scrolls the menu");
     check(tallContext.popupCount() == 1, "a scrollbar drag does not pick a row");
+    // Release off the scrollbar after pressing the track: still a scroll, not
+    // a row picked under the pointer.
     tallContext.press(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + 8), 0);
-    tallContext.release(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + 8), 0);
+    tallContext.release(cast(int) (box[0] + 8), cast(int) (box[1] + 8), 0);
     tallContext.render(tallRaster, true);
     const int afterTrack = tallContext.menuRowRect(tallMenu, 0)[1];
     check(afterTrack > after[1], "clicking above the thumb scrolls back");

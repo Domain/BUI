@@ -89,6 +89,7 @@ static void place_init(BKPopupPlace *pl)
 
 static void menu_popup_clip(BKNode *p, int *h);
 static void menu_fit_height(BKNode *p, int y, int win_h, int *h);
+static int menu_min_height(BKNode *p);
 
 void bk_popup_place(BKNode *p, int win_w, int win_h)
 {
@@ -122,6 +123,14 @@ void bk_popup_place(BKNode *p, int win_w, int win_h)
     }
     x = BK_MAX(0, BK_MIN(ox, win_w - w));
   }
+  /* A menu with room for less than one row cannot be used: slide it up until
+   * one row, its padding, and its title fit. */
+  if (p->cls == &bk_cls_menu && !BK_HTML(p)) {
+    const int minh = menu_min_height(p);
+    if (win_h - y < minh) {
+      y = BK_MAX(0, win_h - minh);
+    }
+  }
   menu_fit_height(p, y, win_h, &h);
   bk_arrange(p, x, y, w, h);
 }
@@ -147,8 +156,10 @@ typedef struct MenuData {
   bool fresh;    /* placed since the popup opened: start at the top row */
   bool scrollable; /* the right edge carries a scrollbar */
   bool sb_drag;    /* the thumb is held */
+  bool sb_track_press; /* the track was pressed, not the thumb */
   bool sb_hot;     /* the pointer is over the scrollbar */
   int sb_grab;     /* pointer offset from the thumb's top while held */
+  float wheel_frac; /* sub-pixel wheel distance kept between events */
 } MenuData;
 
 #define MENU(n) ((MenuData *)(n)->ext)
@@ -162,14 +173,19 @@ static void menu_scroll_to(BKNode *n, int scroll)
 {
   const int next = BK_CLAMP(scroll, 0, menu_max_scroll(n));
   if (next != n->scroll) {
+    BKContext *ctx = bk_ctx(n);
     n->scroll = next;
+    /* A child menu points at the row it came from; that row moved. */
+    if (ctx) {
+      bk_close_popups_after(ctx, n);
+    }
     bk_invalidate(n);
   }
 }
 
 /* A menu taller than the window is clipped to the room below its anchor and
- * scrolled with the wheel, the arrow keys, or the arrow buttons at its right
- * edge. The browser-look popup keeps Chrome's own behaviour. */
+ * scrolled with the wheel, the keyboard, or the scrollbar inside its right
+ * padding. The browser-look popup keeps Chrome's own behaviour. */
 static void menu_popup_clip(BKNode *p, int *h)
 {
   if (p->cls != &bk_cls_menu || BK_HTML(p)) {
@@ -179,6 +195,10 @@ static void menu_popup_clip(BKNode *p, int *h)
   m->content_h = *h;
   if (!m->fresh) {
     p->scroll = 0;
+    m->wheel_frac = 0.0f;
+    m->sb_drag = false;
+    m->sb_track_press = false;
+    m->sb_hot = false;
     m->fresh = true;
   }
 }
@@ -189,15 +209,21 @@ static void menu_fit_height(BKNode *p, int y, int win_h, int *h)
     return;
   }
   MenuData *m = MENU(p);
-  /* Leave one row at the bottom so the scrollbar is not under the status
-   * bar or the window edge. */
-  const int avail = win_h - BK_MAX(24, (int) (1.2f * u())) - y;
-  if (avail < 1) {
+  const int edge = win_h - y;
+  if (edge < 1) {
+    m->scrollable = false;
     return;
   }
-  m->scrollable = *h > avail;
-  if (m->scrollable) {
-    *h = avail;
+  const int reserve = BK_MAX(24, (int) (1.2f * u()));
+  if (*h <= edge) {
+    m->scrollable = false; /* it fits: the bottom reserve is not taken */
+  }
+  else {
+    /* It overflows: keep a gap at the window edge, but always at least one
+     * row plus its padding and title. */
+    const int avail = edge - reserve;
+    m->scrollable = true;
+    *h = BK_MIN(edge, BK_MAX(menu_min_height(p), avail));
   }
   const int max = BK_MAX(0, m->content_h - *h);
   if (p->scroll > max) {
@@ -242,6 +268,12 @@ static int menu_title_h(BKNode *n)
   return (MENU(n)->title || MENU(n)->query[0]) ? u() : 0;
 }
 
+/* At least one row, with its padding and title. */
+static int menu_min_height(BKNode *n)
+{
+  return 2 * menu_pad_blender() + menu_title_h(n) + menu_row_h(n);
+}
+
 /* VS Code draws a thin scrollbar inside the menu's right padding. The track
  * is the list's full height and the thumb is proportional to what is visible. */
 static int menu_sb_w(const BKNode *n)
@@ -261,7 +293,8 @@ static void menu_sb_geom(const BKNode *n, int *r_top, int *r_track, int *r_thumb
   const int track = BK_MAX(1, n->y + n->h - menu_pad_n(n) - top);
   const int max = menu_max_scroll(n);
   int thumb = max > 0 ? (int)((float)track * track / (track + max)) : track;
-  thumb = BK_MIN(track, BK_MAX(BK_MAX(16, menu_row_h(n)), thumb));
+  const int cap = max > 0 ? BK_MAX(1, track - 1) : track;
+  thumb = BK_MIN(cap, BK_MAX(BK_MAX(16, menu_row_h(n)), thumb));
   *r_top = top;
   *r_track = track;
   *r_thumb_y = top + (max > 0 ? (int)((float)(track - thumb) * n->scroll / max) : 0);
@@ -724,6 +757,7 @@ static int menu_press(BKNode *n, BKEvent *e)
 {
   MenuData *m = MENU(n);
   const int sb = menu_sb_hit(n, e->x, e->y);
+  m->sb_track_press = false;
   if (sb == 1) {
     int top, track, ty, th;
     menu_sb_geom(n, &top, &track, &ty, &th);
@@ -732,6 +766,7 @@ static int menu_press(BKNode *n, BKEvent *e)
     return 1;
   }
   if (sb >= 2) {
+    m->sb_track_press = true;
     const int top = n->y + menu_pad() + menu_title_h(n);
     const int bottom = n->y + n->h - menu_pad();
     const int page = BK_MAX(menu_row_h(n), (bottom - top) - menu_row_h(n));
@@ -748,6 +783,10 @@ static int menu_release(BKNode *n, BKEvent *e)
     m->sb_drag = false;
     return 1; /* the thumb was dragged, not a row picked */
   }
+  if (m->sb_track_press) {
+    m->sb_track_press = false;
+    return 1; /* the press began on the track, wherever it ended */
+  }
   if (menu_sb_hit(n, e->x, e->y)) {
     return 1; /* a scrollbar click, not a row */
   }
@@ -763,10 +802,16 @@ static int menu_wheel(BKNode *n, BKEvent *e)
   if (menu_max_scroll(n) <= 0) {
     return 0;
   }
-  const int step = e->wheel_y != 0.0f
-    ? (int) e->wheel_y
-    : e->delta * 3 * menu_row_h(n);
-  menu_scroll_to(n, n->scroll - step);
+  MenuData *m = MENU(n);
+  const float step = e->wheel_y != 0.0f
+    ? e->wheel_y
+    : e->delta * 3.0f * menu_row_h(n);
+  m->wheel_frac += step;
+  const int whole = (int) m->wheel_frac;
+  if (whole != 0) {
+    m->wheel_frac -= whole;
+    menu_scroll_to(n, n->scroll - whole);
+  }
   return 1;
 }
 
