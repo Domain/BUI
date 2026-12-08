@@ -545,6 +545,11 @@ unsafe extern "C" {
     pub fn BK_cursor(ctx: *mut BKContext) -> c_int;
     pub fn BK_focus(ctx: *mut BKContext) -> *mut BKNode;
     pub fn BK_focus_node(ctx: *mut BKContext, n: *mut BKNode);
+    pub fn BK_textarea_insert(n: *mut BKNode, offset: c_int, text: *const c_char);
+    pub fn BK_textarea_caret(n: *mut BKNode) -> c_int;
+    pub fn BK_textarea_set_caret(n: *mut BKNode, offset: c_int);
+    pub fn BK_textarea_pos(n: *mut BKNode, offset: c_int, r_x: *mut f32, r_y: *mut f32, r_h: *mut f32);
+    pub fn BK_textarea_delete(n: *mut BKNode, start: c_int, end: c_int);
     pub fn BK_clipboard_get(ctx: *mut BKContext) -> *mut c_char;
     pub fn BK_clipboard_set(ctx: *mut BKContext, text: *const c_char);
 

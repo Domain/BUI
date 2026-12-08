@@ -13,6 +13,7 @@
 //! (`data`) a look decodes however it likes. The engine reads none of them
 //! except [`FLAG_PLACEHOLDER`] and the text (to wrap it).
 
+use std::collections::VecDeque;
 use std::ops::Range;
 
 // Flag bits. The engine reserves `FLAG_PLACEHOLDER` (0x04) only; the other
@@ -227,9 +228,10 @@ impl Message {
 
 /// An in-memory source.
 pub struct VecSource {
-    items: Vec<Message>,
-    /// Text bytes before each item: `bytes(a..b)` is a subtraction.
-    cum: Vec<u64>,
+    items: VecDeque<Message>,
+    /// Text bytes before each item, one entry more than `items`: `bytes(a..b)` is a subtraction, so only
+    /// differences matter and a prepend may take the front below zero instead of rewriting every entry.
+    cum: VecDeque<i64>,
     version: u64,
 }
 
@@ -242,7 +244,7 @@ impl Default for VecSource {
 impl VecSource {
     #[must_use]
     pub fn new() -> Self {
-        Self { items: Vec::new(), cum: vec![0], version: 0 }
+        Self { items: VecDeque::new(), cum: VecDeque::from([0]), version: 0 }
     }
 
     #[must_use]
@@ -256,28 +258,29 @@ impl VecSource {
     }
 
     pub fn push(&mut self, m: Message) {
-        self.cum.push(self.cum[self.items.len()] + m.text.len() as u64);
-        self.items.push(m);
+        self.cum.push_back(self.cum[self.items.len()] + m.text.len() as i64);
+        self.items.push_back(m);
         self.version += 1;
     }
 
-    /// Insert older messages before everything (a history page; their ids precede the first).
-    pub fn prepend(&mut self, mut older: Vec<Message>) {
-        older.append(&mut self.items);
-        let v = self.version + 1;
-        *self = Self::from_messages(older);
-        self.version = v;
+    /// Insert older messages before everything (a history page; their ids precede the first). Costs the
+    /// page, not the list.
+    pub fn prepend(&mut self, older: Vec<Message>) {
+        let mut front = self.cum[0];
+        for m in older.into_iter().rev() {
+            front -= m.text.len() as i64;
+            self.cum.push_front(front);
+            self.items.push_front(m);
+        }
+        self.version += 1;
     }
 
     /// Replace item `i`'s text (streaming growth, an edit).
     pub fn set_text(&mut self, i: usize, text: &str) {
-        let old = self.items[i].text.len() as u64;
+        let grew = text.len() as i64 - self.items[i].text.len() as i64;
         self.items[i].text.clear();
         self.items[i].text.push_str(text);
-        let d = text.len() as u64;
-        for c in &mut self.cum[i + 1..] {
-            *c = *c - old + d;
-        }
+        self.cum.iter_mut().skip(i + 1).for_each(|c| *c += grew);
         self.version += 1;
     }
 
@@ -291,14 +294,22 @@ impl VecSource {
 
     /// Remove item `i`.
     pub fn remove(&mut self, i: usize) -> Message {
-        let m = self.items.remove(i);
-        let w = m.text.len() as u64;
+        let m = self.items.remove(i).expect("an item to remove");
+        let w = m.text.len() as i64;
         self.cum.remove(i + 1);
-        for c in &mut self.cum[i + 1..] {
-            *c -= w;
-        }
+        self.cum.iter_mut().skip(i + 1).for_each(|c| *c -= w);
         self.version += 1;
         m
+    }
+
+    /// Remove the first `count` items; returns the text bytes they held. Costs `count`, not the list.
+    pub fn drain_front(&mut self, count: usize) -> u64 {
+        let count = count.min(self.items.len());
+        let bytes = self.cum[count] - self.cum[0];
+        self.items.drain(..count);
+        self.cum.drain(..count);
+        self.version += 1;
+        bytes as u64
     }
 
     #[must_use]
@@ -316,12 +327,12 @@ impl ItemSource for VecSource {
     }
     fn bytes(&self, r: Range<usize>) -> u64 {
         let (a, b) = (r.start.min(self.items.len()), r.end.min(self.items.len()));
-        self.cum[b.max(a)] - self.cum[a]
+        (self.cum[b.max(a)] - self.cum[a]) as u64
     }
     fn fetch(&self, range: Range<usize>, page: &mut Page) {
         let end = range.end.min(self.items.len());
         page.reset(range.start);
-        for m in self.items.get(range.start..end).unwrap_or_default() {
+        for m in self.items.range(range.start.min(end)..end) {
             page.push(&m.record());
         }
     }
