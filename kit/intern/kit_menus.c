@@ -113,13 +113,16 @@ void bk_popup_place(BKNode *p, int win_w, int win_h)
     x = BK_MAX(0, BK_MIN(pl->at_x, win_w - w));
     y = pl->at_y;
     if (y + h > win_h) {
-      /* A scrollable menu can keep its anchor: clipping it there still shows
-       * rows, and is better than jumping to the top of the window. Only flip
-       * when there is no room below for even one row. */
+      /* Flip above when the whole menu fits there; otherwise a scrollable menu
+       * can keep its anchor and clip in place, which is better than jumping to
+       * the top of the window. Only flip when there is no room below for even
+       * one row. */
       const int below = win_h - y;
       const int need = (p->cls == &bk_cls_menu && !BK_HTML(p)) ? menu_min_height(p) : h;
-      if (below < need) {
-        y = BK_MAX(0, y - h);
+      if (y >= h) {
+        y -= h;
+      } else if (below < need) {
+        y = 0;
       }
     }
   }
@@ -131,6 +134,11 @@ void bk_popup_place(BKNode *p, int win_w, int win_h)
       y = oy - h;
     }
     x = BK_MAX(0, BK_MIN(ox, win_w - w));
+  }
+  /* A menu that fits in the window but not below its owner opens upward
+   * instead of being clipped to a strip. */
+  if (p->cls == &bk_cls_menu && !BK_HTML(p) && h <= win_h && y + h > win_h) {
+    y = win_h - h;
   }
   /* A menu with room for less than one row cannot be used: slide it up until
    * one row, its padding, and its title fit. */
