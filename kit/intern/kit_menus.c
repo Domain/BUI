@@ -172,7 +172,14 @@ void bk_popup_place(BKNode *p, int win_w, int win_h)
     }
   }
   menu_fit_height(p, y, win_h, &h);
+  const int old_x = p->x, old_y = p->y;
   bk_arrange(p, x, y, w, h);
+  if (old_x != p->x || old_y != p->y) {
+    BKContext *ctx = bk_ctx(p);
+    if (ctx) {
+      bk_close_popups_after(ctx, p); /* a child's side_y was anchored to the old position */
+    }
+  }
   if (p->cls == &bk_cls_menu && !BK_HTML(p)) {
     MenuData *m = MENU(p);
     const bool resized = m->viewport_h > 0 && m->viewport_h != h;
