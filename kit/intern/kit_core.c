@@ -3378,10 +3378,11 @@ static int in_BK_wheel(BKContext *ctx, int x, int y, int delta, float px, int mo
     }
     BKEvent e = make_event(ctx, n, x, y, mods);
     e.delta = delta;
-    /* One axis per event: a sideways wheel/swipe says so in wheel_x and must
-     * not look like a vertical step to widgets that only read wheel_y. */
+    /* `wheel_y` stays the exact distance every existing consumer expects;
+     * sideways events also mark `wheel_x`, which the menu reads to reject
+     * horizontal motion without changing what other widgets receive. */
     e.wheel_x = horizontal ? (px != 0.0f ? px : (float)delta) : 0.0f;
-    e.wheel_y = horizontal ? 0.0f : px;
+    e.wheel_y = px;
     if (n == target) {
       bk_event(n, BK_EV_WHEEL, mods, &e);
     }

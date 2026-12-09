@@ -551,6 +551,20 @@ private void testMenus() {
     const int afterTrack = tallContext.menuRowRect(tallMenu, 0)[1];
     check(afterTrack > after[1], "clicking above the thumb scrolls back");
     check(tallContext.popupCount() == 1, "a scrollbar track click does not pick a row");
+    for (int i = 0; i < 4; i++) {
+        tallContext.wheel(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] / 2), -1, 0);
+    }
+    tallContext.render(tallRaster, true);
+    const lastRow = tallContext.menuRowRect(tallMenu, 9);
+    tallContext.motion(cast(int) (lastRow[0] + lastRow[2] / 2),
+                       cast(int) (lastRow[1] + lastRow[3] / 2), 0);
+    auto shortRaster = new Raster(240, 80);
+    tallContext.render(shortRaster, true);
+    const shortBox = tallMenu.rect();
+    const focused = tallContext.menuRowRect(tallMenu, 9);
+    check(focused[1] >= shortBox[1] && focused[1] + focused[3] <= shortBox[1] + shortBox[3],
+          "a resize keeps the focused row visible");
+    shortRaster.free();
     tallContext.closePopups();
     tallRaster.free();
     tallContext.free();

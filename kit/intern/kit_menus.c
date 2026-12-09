@@ -92,6 +92,29 @@ static void menu_popup_clip(BKNode *p, int *h);
 static void menu_fit_height(BKNode *p, int y, int win_h, int *h);
 static int menu_min_height(BKNode *p);
 static int menu_content_height(BKNode *n);
+static void menu_ensure_hot(BKNode *n);
+
+typedef struct MenuData {
+  BKPopupPlace place;
+  BKMenuSpec *all;
+  int nall;
+  BKMenuSpec *filtered; /* search results (owned) */
+  int nfiltered;
+  char *title, *current;
+  char query[128];
+  int from_row; /* row of the parent menu that opened this submenu */
+  int content_h; /* the full menu height, before the window clamped it */
+  int viewport_h; /* the height arranged last, to notice a resize */
+  bool fresh;    /* placed since the popup opened: start at the top row */
+  bool scrollable; /* the right edge carries a scrollbar */
+  bool sb_drag;    /* the thumb is held */
+  bool sb_track_press; /* the track was pressed, not the thumb */
+  bool sb_hot;     /* the pointer is over the scrollbar */
+  int sb_grab;     /* pointer offset from the thumb's top while held */
+  float wheel_frac; /* sub-pixel wheel distance kept between events */
+} MenuData;
+
+#define MENU(n) ((MenuData *)(n)->ext)
 
 void bk_popup_place(BKNode *p, int win_w, int win_h)
 {
@@ -150,6 +173,14 @@ void bk_popup_place(BKNode *p, int win_w, int win_h)
   }
   menu_fit_height(p, y, win_h, &h);
   bk_arrange(p, x, y, w, h);
+  if (p->cls == &bk_cls_menu && !BK_HTML(p)) {
+    MenuData *m = MENU(p);
+    const bool resized = m->viewport_h > 0 && m->viewport_h != h;
+    m->viewport_h = h;
+    if (resized) {
+      menu_ensure_hot(p); /* the focused row may have fallen outside the new viewport */
+    }
+  }
 }
 
 /** \} */
@@ -159,27 +190,6 @@ void bk_popup_place(BKNode *p, int win_w, int win_h)
  * \{ */
 
 static BKRect pie_item_rect_pub(BKNode *n, int i);
-
-typedef struct MenuData {
-  BKPopupPlace place;
-  BKMenuSpec *all;
-  int nall;
-  BKMenuSpec *filtered; /* search results (owned) */
-  int nfiltered;
-  char *title, *current;
-  char query[128];
-  int from_row; /* row of the parent menu that opened this submenu */
-  int content_h; /* the full menu height, before the window clamped it */
-  bool fresh;    /* placed since the popup opened: start at the top row */
-  bool scrollable; /* the right edge carries a scrollbar */
-  bool sb_drag;    /* the thumb is held */
-  bool sb_track_press; /* the track was pressed, not the thumb */
-  bool sb_hot;     /* the pointer is over the scrollbar */
-  int sb_grab;     /* pointer offset from the thumb's top while held */
-  float wheel_frac; /* sub-pixel wheel distance kept between events */
-} MenuData;
-
-#define MENU(n) ((MenuData *)(n)->ext)
 
 static int menu_max_scroll(const BKNode *n)
 {
