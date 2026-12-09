@@ -1144,8 +1144,11 @@ static void tabs_reveal(BKNode *n)
 {
   if (n->current < 0 || n->current >= n->items.n) {
     /* The strip may have shrunk under a stored offset; clamp it even when
-     * there is no tab to reveal. */
-    tabs_scroll_set(n, BK_CLAMP(tabs_scroll(n), 0, tabs_max_scroll(n)));
+     * there is no tab to reveal. Zero is already in range, so skip the label
+     * measurements the clamp would need. */
+    if (tabs_scroll(n) > 0) {
+      tabs_scroll_set(n, BK_CLAMP(tabs_scroll(n), 0, tabs_max_scroll(n)));
+    }
     return;
   }
   const int arrow = tabs_arrow_w(n);
