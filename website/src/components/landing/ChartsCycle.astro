@@ -1,0 +1,84 @@
+---
+// BUI Charts' main charts (the All charts page's "Base" filter), taking turns: a picture from the charts
+// registry every 2 seconds, or the next one on a click, with the chart's name linking to its page.
+import Icon from "../site/Icon.astro";
+import { baseCharts, imageOf } from "../../data/charts/registry";
+import { href } from "../../lib/docs";
+
+interface Props {
+  class?: string;
+}
+const mains = baseCharts;
+---
+
+<div class:list={["group relative min-h-72 overflow-hidden bg-surface", Astro.props.class ?? "size-full"]} data-charts-cycle>
+  {
+    mains.map((chart, i) => (
+      <img
+        src={imageOf(chart.slug)}
+        alt={`${chart.name}, from BUI Charts`}
+        width={960}
+        height={540}
+        loading={i === 0 ? "eager" : "lazy"}
+        data-chart-slide
+        data-name={chart.name}
+        data-href={href(`charts/${chart.slug}`)}
+        class:list={["absolute inset-0 size-full object-cover transition-opacity duration-500 ease-out", i !== 0 && "opacity-0"]}
+        aria-hidden={i === 0 ? undefined : "true"}
+      />
+    ))
+  }
+  <button type="button" data-chart-next class="absolute inset-0 z-0 cursor-pointer" aria-label="Show the next chart"></button>
+  <div class="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex flex-wrap items-center justify-between gap-2">
+    <a href={mains[0] ? href(`charts/${mains[0].slug}`) : href("charts/")} data-chart-name class="pointer-events-auto bg-background px-2.5 py-1 text-sm font-medium uppercase tracking-[0.06em] hover:text-link" aria-live="polite">
+      {mains[0]?.name}
+    </a>
+    <a href={href("charts/all")} class="pointer-events-auto inline-flex items-center gap-1.5 bg-background px-2.5 py-1 text-sm font-medium text-link hover:underline hover:underline-offset-4">
+      Explore the charts <Icon name="arrow-right" size={14} />
+    </a>
+  </div>
+</div>
+
+<script>
+  // The main charts take turns every 2 seconds; a click shows the next one at once. It waits while the
+  // page is hidden or the chart is off screen, and with prefers-reduced-motion only a click changes it.
+  document.querySelectorAll<HTMLElement>("[data-charts-cycle]").forEach((root) => {
+    const slides = [...root.querySelectorAll<HTMLImageElement>("[data-chart-slide]")];
+    const label = root.querySelector<HTMLAnchorElement>("[data-chart-name]");
+    if (slides.length < 2) return;
+    let current = 0;
+    let timer = 0;
+    let visible = false;
+
+    const show = (next: number) => {
+      slides[current].classList.add("opacity-0");
+      slides[current].setAttribute("aria-hidden", "true");
+      current = (next + slides.length) % slides.length;
+      slides[current].classList.remove("opacity-0");
+      slides[current].removeAttribute("aria-hidden");
+      if (label) {
+        label.textContent = slides[current].dataset.name ?? "";
+        label.href = slides[current].dataset.href ?? label.href;
+      }
+    };
+    const stop = () => {
+      clearInterval(timer);
+      timer = 0;
+    };
+    const start = () => {
+      stop();
+      if (!visible || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      timer = window.setInterval(() => show(current + 1), 2000);
+    };
+
+    root.querySelector("[data-chart-next]")?.addEventListener("click", () => {
+      show(current + 1);
+      start(); // a click restarts the 2 seconds, so the chart you just picked is not replaced at once
+    });
+    new IntersectionObserver(([e]) => {
+      visible = e.isIntersecting;
+      start();
+    }).observe(root);
+    document.addEventListener("visibilitychange", start);
+  });
+</script>

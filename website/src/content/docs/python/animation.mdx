@@ -16,6 +16,8 @@ Times are in **seconds** everywhere on this page, except in the Qt classes, whic
 
 ## Animate a widget
 
+<AnimPreview demo="python/widget">
+
 ```python
 from blenderui import gsap, motion
 from blenderui.components import NumberSlider, ProgressBar
@@ -27,19 +29,27 @@ gsap.to(volume, value=80, duration=0.4, ease="power2.out")
 motion.animate(bar, {"factor": 1}, type="spring", stiffness=300, damping=20)
 ```
 
+</AnimPreview>
+
 A widget animates what BUI draws for it: `value`, colors (`color`, `background_color`), and the numbers it has, such as `factor`, `min` and `max`. The raster has no transforms or opacity for widgets, so `x`, `scale`, `rotate` or `opacity` on a widget raise `ValueError`.
 
 A component also takes Motion's `initial`, `animate` and `transition` when you make it:
 
+<AnimPreview demo="python/component-props">
+
 ```python
 NumberSlider("Volume", initial={"value": 0}, animate={"value": 0.8})
 ```
+
+</AnimPreview>
 
 `blenderui` and `bui` are the same package, so `from bui import gsap` works too.
 
 ## Animate any Python object
 
 Any object with attributes is a target. The engine reads each attribute when the motion starts and writes it every frame:
+
+<AnimPreview demo="python/object">
 
 ```python
 from types import SimpleNamespace
@@ -49,12 +59,16 @@ gsap.to(state, x=100, tint="#f80", duration=1,
         on_update=lambda: print(state.x, state.tint))
 ```
 
+</AnimPreview>
+
 - The attribute must exist when you make the motion. A missing one raises `AttributeError` at the call.
 - A one-number value is written back as a `float`, even if the attribute held an `int`. Two numbers are written as a tuple of two floats, and three or four as an `(r, g, b, a)` tuple of floats.
 - `x`, `scale`, `rotate` and `opacity` are plain attributes here. Only widgets refuse them.
 - `scale_x` and `scaleX` are one property to the engine. While a motion writes one spelling on an object, a new motion with the other spelling on that object raises `ValueError`. Use one spelling.
 
 ## GSAP
+
+<AnimPreview demo="python/gsap-overview">
 
 ```python
 from types import SimpleNamespace
@@ -74,6 +88,8 @@ t = gsap.to(state, x=100, on_update=lambda: print(state.x))
 t.pause(); t.progress(0.5); t.time_scale(2); t.reverse(); t.kill()
 ```
 
+</AnimPreview>
+
 In every `gsap` call, the keyword arguments hold both the options and the properties. A key that is an [option](#tween-options) is read as one. Every other key is a property to animate.
 
 ### gsap.to
@@ -84,9 +100,13 @@ gsap.to(targets, **vars) -> Tween
 
 Animates `targets` from where they are now to the values in `vars`. It starts on the next frame.
 
+<AnimPreview demo="python/to">
+
 ```python
 gsap.to(volume, value=80, duration=0.4, ease="power2.out")
 ```
+
+</AnimPreview>
 
 ### gsap.from_
 
@@ -96,9 +116,13 @@ gsap.from_(targets, **vars) -> Tween
 
 Animates `targets` from the values in `vars` to where they are now. The start values are written at once, before the first frame (`immediate_render` is `True` by default here), so nothing flashes at its end value first.
 
+<AnimPreview demo="python/from">
+
 ```python
 gsap.from_(card, value=0, duration=0.6)   # the card's value counts up to what it was
 ```
+
+</AnimPreview>
 
 ### gsap.from_to
 
@@ -108,9 +132,13 @@ gsap.from_to(targets, from_vars: dict, to_vars: dict = None, **vars) -> Tween
 
 Animates from `from_vars` to `to_vars`. The options come from `to_vars` and from the keyword arguments. `from_vars` holds properties only. A property that is only in `from_vars` goes from there to where it is now, as in `from_`. `immediate_render` is `True` by default.
 
+<AnimPreview demo="python/from-to">
+
 ```python
 gsap.from_to(swatch, {"color": "#000"}, {"color": "#f80"}, duration=1)
 ```
+
+</AnimPreview>
 
 ### gsap.set
 
@@ -130,18 +158,26 @@ Makes an empty [timeline](#timelines). `vars` takes the timeline's own options: 
 
 `defaults` is a dict of options that every tween made by the timeline's `to`, `from_` and `from_to` starts with. A tween's own options win.
 
+<AnimPreview demo="python/timeline">
+
 ```python
 tl = gsap.timeline(repeat=-1, yoyo=True, defaults={"duration": 0.5, "ease": "sine.inOut"})
 tl.to(a, value=1).to(b, value=1)
 ```
 
+</AnimPreview>
+
 As a context manager, a timeline collects every `gsap.to`, `from_`, `from_to`, `set`, `timeline` and `delayed_call` made inside the block and puts each one on its end, in order:
+
+<AnimPreview demo="python/timeline-with">
 
 ```python
 with gsap.timeline() as tl:
     gsap.to(a, value=1, duration=0.5)
     gsap.to(b, value=1, duration=0.5)     # starts when a's ends
 ```
+
+</AnimPreview>
 
 Calls made inside the block don't take the timeline's `defaults`. Only the timeline's own methods do.
 
@@ -166,11 +202,15 @@ gsap.quick_to(target, prop: str, **vars) -> Callable[[value], Tween]
 
 Returns a function that animates `prop` of `target` to the value you call it with, with `vars` as the options. Each call makes a new tween that takes over from the running one (see [`overwrite`](#tween-options)). A spring hands its velocity on, so a stream of calls stays smooth.
 
+<AnimPreview demo="python/quick-to">
+
 ```python
 follow = gsap.quick_to(knob, "value", duration=0.3, ease="power3.out")
 follow(40)
 follow(75)            # takes over from the tween to 40
 ```
+
+</AnimPreview>
 
 ### gsap.kill_tweens_of
 
@@ -200,11 +240,15 @@ gsap.parse_ease(ease) -> Ease
 
 `parse_ease` returns the `Ease` for a name, and raises `ValueError` for a name it doesn't know. Call the result to evaluate it.
 
+<AnimPreview demo="python/register-ease">
+
 ```python
 gsap.register_ease("snap", "M0,0 C0.1,0.9 0.2,1 1,1")
 gsap.to(volume, value=50, ease="snap")
 gsap.parse_ease("power1.out")(0.5)    # 0.75
 ```
+
+</AnimPreview>
 
 ### gsap.global_time_scale
 
@@ -310,11 +354,15 @@ A motion holds its callbacks for exactly as long as it exists and lets go of the
 
 Every keyframe of a property must have the same number of numbers. Mixing a number and a color raises `ValueError`.
 
+<AnimPreview demo="python/keyframes">
+
 ```python
 gsap.to(meter, value=[0, 100, 40], duration=1)            # three keyframes
 gsap.to(meter, value=[None, 100, 0], duration=1)          # from where it is, up, back down
 gsap.to(meter, value="+=10")                              # 10 more than now
 ```
+
+</AnimPreview>
 
 ## Stagger
 
@@ -329,10 +377,14 @@ With several targets, `stagger` starts each one later than the last. A number is
 | `axis` | both | With `grid`: `"x"` or `"y"` staggers along one direction only. |
 | `ease` | linear | An [ease](#eases) that shapes how the starts are spread. |
 
+<AnimPreview demo="python/stagger">
+
 ```python
 gsap.to(rows, value=1, stagger=0.05)
 gsap.to(cells, value=1, stagger={"amount": 0.6, "from": "center", "grid": [4, 4]})
 ```
+
+</AnimPreview>
 
 Several targets make a timeline: one tween per target, placed at its stagger offset. `delay`, `paused` and the callbacks belong to that timeline, so `on_complete` runs once, after the last target. `repeat` and `yoyo` belong to each target's tween. One target with `stagger` is a single tween and the stagger does nothing.
 
@@ -367,6 +419,8 @@ A timeline places tweens, other timelines, labels and calls in time. It has ever
 
 A label that doesn't exist yet is made at the end of the timeline. Anything else, such as `"<=1"` or `"a b"`, raises `ValueError`. Nothing is placed.
 
+<AnimPreview demo="python/positions">
+
 ```python
 tl = gsap.timeline(defaults={"duration": 1, "ease": "none"})
 tl.to(a, x=100)
@@ -377,7 +431,11 @@ tl.call(print, "mid", position="mid")
 tl.label_time("mid")                   # 1.5
 ```
 
+</AnimPreview>
+
 ## Motion
+
+<AnimPreview demo="python/motion-overview">
 
 ```python
 from blenderui import motion
@@ -393,6 +451,8 @@ motion.animate([
     (b, {"value": 1}, {"duration": 0.5, "at": "<"}),   # with the last one
 ])
 ```
+
+</AnimPreview>
 
 ### motion.animate
 
@@ -440,10 +500,14 @@ Motion's `initial`, `animate` and `transition` props, for a component you alread
 - A property in `animate` goes there, from its `initial` value if it has one, else from where it is.
 - A property only in `initial` is held at that value.
 
+<AnimPreview demo="python/mount">
+
 ```python
 eased = NumberSlider("Ease", 0, min=0, max=100)
 motion.mount(eased, initial={"value": 0}, animate={"value": 50}, transition={"duration": 0.6})
 ```
+
+</AnimPreview>
 
 ### Motion's defaults
 
@@ -520,12 +584,16 @@ Every call above returns a handle: a `gsap.Tween`, a `gsap.Timeline` or `motion.
 
 A killed motion stays killed: `play`, `resume`, `reverse` and the seeks do nothing to it. A NaN or infinite time, progress or scale raises `ValueError` and changes nothing.
 
+<AnimPreview demo="python/controls">
+
 ```python
 t = gsap.to(volume, value=90, duration=1, ease="none")
 t.pause()
 t.progress(0.5)               # value is 50
 t.resume().time_scale(2)
 ```
+
+</AnimPreview>
 
 ## Springs and eases
 
@@ -561,6 +629,8 @@ Anywhere an ease goes you can also pass `[x1, y1, x2, y2]` (a cubic bezier) or a
 | `ease(t)` | The eased value at `t` (0 to 1). Outside that range the curve goes on. |
 | `ease.register(name)` | Names it, and returns it. |
 
+<AnimPreview demo="python/ease-points">
+
 ```python
 from blenderui.gsap import Ease
 
@@ -568,6 +638,8 @@ bump = Ease.points([(0, 0), (0.3, 0.8), (1, 1)])
 bump(0.3)                       # 0.8
 gsap.to(volume, value=100, ease=bump)
 ```
+
+</AnimPreview>
 
 ## Components
 
@@ -594,6 +666,8 @@ Motion's other props, `while_hover`, `while_tap`, `while_focus`, `while_drag`, `
 
 `QPropertyAnimation`, `QVariantAnimation`, the animation groups and `QEasingCurve` from [Qt syntax](../qt-syntax/) run on the same engine: starting one makes an engine tween, and a group is a timeline. Import them from `bui.qtsyntax`. Times here are in **milliseconds**, as in Qt.
 
+<AnimPreview demo="python/qt-property">
+
 ```python
 from bui.qtsyntax import QColor, QEasingCurve, QPropertyAnimation, QSequentialAnimationGroup
 
@@ -604,6 +678,8 @@ anim.setEasingCurve(QEasingCurve.OutCubic)
 anim.finished.connect(lambda: print("done"))
 anim.start()
 ```
+
+</AnimPreview>
 
 The values can be numbers, `QColor`, `QPoint`, `QSize`, `QRect`, or tuples of 1 to 4 numbers. The current value has the type of the end value: an `int` end value gives rounded `int`s, a `QColor` gives `QColor`s.
 
@@ -650,6 +726,8 @@ Animates a value between key values, and emits it each frame.
 | `updateCurrentValue(value)` | Called each frame with the value. Override it in a subclass. |
 | `valueChanged(value)` | Signal: each frame, with the value. |
 
+<AnimPreview demo="python/qt-variant">
+
 ```python
 fade = QVariantAnimation()
 fade.setStartValue(QColor(0, 0, 0))
@@ -659,6 +737,8 @@ fade.setDuration(1000)
 fade.valueChanged.connect(lambda c: print(c.red(), c.green(), c.blue()))
 fade.start()
 ```
+
+</AnimPreview>
 
 ### QPropertyAnimation
 
@@ -691,6 +771,8 @@ With no start value, it starts from the property's value now: `getattr(target, p
 | `addPause(ms)`, `insertPause(i, ms)` | Sequential only: adds a `QPauseAnimation`, and returns it. |
 | `duration()` | Sequential: the sum of the animations' durations. Parallel: the longest. |
 
+<AnimPreview demo="python/qt-sequential">
+
 ```python
 seq = QSequentialAnimationGroup()
 seq.addAnimation(slide_in)
@@ -699,6 +781,8 @@ seq.addAnimation(fill_bar)
 seq.setLoopCount(2)
 seq.start()
 ```
+
+</AnimPreview>
 
 ### QEasingCurve
 

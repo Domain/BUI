@@ -1914,6 +1914,42 @@ impl Window {
         }
     }
 
+    /// Replace bytes `start..end` of the text area `.id(id)` with `text`, the way typing would: the
+    /// caret ends after the new text and the change reaches `on_input`.
+    pub fn replace_text(&mut self, id: &str, start: usize, end: usize, text: &str) {
+        let (Some(w), Ok(text)) = (self.widgets.nodes.get(&id_key(id)), std::ffi::CString::new(text)) else { return };
+        // SAFETY: a live widget node of this window's context; the kit copies `text`.
+        unsafe {
+            sys::BK_textarea_delete(w.node, start as std::os::raw::c_int, end as std::os::raw::c_int);
+            sys::BK_textarea_insert(w.node, start as std::os::raw::c_int, text.as_ptr());
+        }
+    }
+
+    /// The caret's byte offset in the text area `.id(id)`.
+    pub fn caret(&self, id: &str) -> Option<usize> {
+        let w = self.widgets.nodes.get(&id_key(id))?;
+        // SAFETY: a live widget node of this window's context.
+        Some(unsafe { sys::BK_textarea_caret(w.node) }.max(0) as usize)
+    }
+
+    /// Put the caret of the text area `.id(id)` at byte `offset` (no selection).
+    pub fn set_caret(&mut self, id: &str, offset: usize) {
+        if let Some(w) = self.widgets.nodes.get(&id_key(id)) {
+            // SAFETY: a live widget node of this window's context.
+            unsafe { sys::BK_textarea_set_caret(w.node, offset as c_int) };
+        }
+    }
+
+    /// Where the glyph at byte `offset` of the text area `.id(id)` is: its top-left in the window
+    /// (logical pixels) and the line's height.
+    pub fn text_position(&self, id: &str, offset: usize) -> Option<(f32, f32, f32)> {
+        let w = self.widgets.nodes.get(&id_key(id))?;
+        let (mut x, mut y, mut h) = (0.0, 0.0, 0.0);
+        // SAFETY: a live widget node of this window's context; the kit writes three floats.
+        unsafe { sys::BK_textarea_pos(w.node, offset as c_int, &raw mut x, &raw mut y, &raw mut h) };
+        Some((x / self.scale, y / self.scale, h / self.scale))
+    }
+
     /// Show (or hide) the popover with `.id(id)` (an element with a `popover` attribute): it
     /// matches `:popover-open`, which the user-agent sheet shows in the top layer. An open
     /// `<dialog>` shown so is modal (`:modal`).
@@ -2483,6 +2519,18 @@ impl Window {
             }
         }
         self.widgets.place(&at, &self.canvases, scale);
+        if let Some(key) = self.widgets.focus.take() {
+            if let Some(w) = self.widgets.nodes.get(&key) {
+                // SAFETY: a live context and one of its live, just placed widget nodes.
+                unsafe { sys::BK_focus_node(self.ctx, w.node) };
+            }
+            let mut path = self.path_to_key(key);
+            if path.is_empty() {
+                path.push(key);
+            }
+            self.focus_path(&path);
+            self.dirty = true;
+        }
         // an opaque canvas background covers the window: the kit can skip its clear
         let styles = &self.caches.styles;
         let opaque = frame.nodes.first().is_some_and(|h| styles[h.style].opacity >= 1.0)

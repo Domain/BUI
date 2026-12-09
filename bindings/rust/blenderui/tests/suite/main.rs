@@ -57,6 +57,7 @@ mod table;
 mod text_overflow;
 mod text_translate;
 mod textarea_grow;
+mod textarea_placeholder;
 mod titlebar;
 mod touch;
 mod vector_transforms;

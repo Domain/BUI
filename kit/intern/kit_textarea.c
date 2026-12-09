@@ -447,6 +447,17 @@ static float caret_x(const TAData *t, int off)
   return bk_text_width(t->text + t->lines[line], off - t->lines[line], false);
 }
 
+void BK_textarea_pos(BKNode *n, int offset, float *r_x, float *r_y, float *r_h)
+{
+  const TAData *t = TA(n);
+  const float saved = ta_font_begin(n);
+  offset = BK_CLAMP(offset, 0, t->len);
+  *r_x = (float)(n->x + ta_ins(n, 3)) + caret_x(t, offset);
+  *r_y = (float)(n->y + ta_ins(n, 0) + (line_of(t, offset) - t->scroll) * ta_line_h(n));
+  *r_h = (float)ta_line_h(n);
+  bk_text_scale = saved;
+}
+
 static void move(TAData *t, int to, bool extend)
 {
   if (extend) {
@@ -850,6 +861,11 @@ void bk_textarea_html_draw(BKNode *n)
   int sa = -1, sb = -1;
   const bool sel = BK_textarea_selection(n, &sa, &sb);
   const float x0 = (float)(n->x + px);
+  if (t->len == 0 && n->placeholder && n->placeholder[0] && !(focused && t->ime.len)) { /* ::placeholder, under the caret */
+    static const uchar hint[4] = {0x75, 0x75, 0x75, 255};
+    const BKRect first = bk_rect(n->x, n->y + py, n->w, lh);
+    bk_text(x0, bk_text_baseline(&first), n->placeholder, (int)strlen(n->placeholder), hint, false);
+  }
   for (int line = t->scroll; line < t->nlines; line++) {
     const int y = n->y + py + (line - t->scroll) * lh;
     if (y > n->y + n->h) {

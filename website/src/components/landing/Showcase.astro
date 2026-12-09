@@ -1,0 +1,153 @@
+---
+// "What you build with it": Blender's widgets, its editors and its interaction rules, laid out like the "How
+// teams use Vibe for code" section of mistral.ai/products/vibe: a sticky side navigation that follows
+// the scroll, and per group a header card and rows of a picture or demo beside its text.
+import FeelPanel from "./FeelPanel.astro";
+import Feel from "./Feel.astro";
+import UseGroup from "./UseGroup.astro";
+import UseRow from "./UseRow.astro";
+import Icon from "../site/Icon.astro";
+import ThemedImage from "../docs/ThemedImage.astro";
+import Kbd from "../docs/Kbd.astro";
+import { href } from "../../lib/docs";
+
+const groups = [
+  { id: "widgets", label: "Widgets", icon: "sliders-horizontal", color: "var(--accent)", title: "Blender's own widgets, as components." },
+  { id: "editors", label: "Editors", icon: "graph", color: "var(--primary)", title: "The editors Blender users know by hand." },
+  { id: "interaction", label: "Interaction", icon: "hand-pointing", color: "var(--status-stable)", title: "Blender's interaction rules, in your app." },
+] as const;
+const [widgets, editors, interaction] = groups;
+
+const steps = [
+  { keys: "Drag", text: "a number sideways to scrub it. Shift is finer, Ctrl snaps." },
+  { keys: "Click", text: "a field and type 2*pi or 90/4: Blender's expression evaluator." },
+  { keys: "Ctrl+Z", text: "undoes it. A whole drag is one step." },
+];
+
+// Screenshot pairs in public/images/shots/ (see INDEX.md there).
+const shots = [
+  { shot: "feature-color-picker", title: "Color picker", body: "The HSV wheel, value strip, hex field and eyedropper." },
+  { shot: "feature-node-editor", title: "Node editor", body: "Typed sockets, links and header menus." },
+];
+const stage = "use-stage hatch flex items-center justify-center p-5 sm:p-8";
+---
+
+<section id="components" aria-labelledby="components-title" class="scroll-mt-16">
+  <span id="feel" class="block scroll-mt-16" aria-hidden="true"></span>
+  <header class="border-b border-border px-5 py-10 sm:px-10 md:py-14 lg:px-12" data-reveal>
+    <h2 id="components-title" class="max-w-[18ch] text-balance text-4xl font-light leading-[1.05] tracking-[-0.03em] sm:text-6xl">
+      What you build with it.
+    </h2>
+  </header>
+
+  <div class="md:flex md:items-start">
+    <nav aria-label="Widgets, editors and interaction" class="sticky top-(--header-h) z-10 w-full shrink-0 border-b border-border bg-background p-3 md:w-1/4 md:max-w-64 md:border-b-0 md:p-6 lg:p-8">
+      <ul class="flex border border-border md:flex-col">
+        {
+          groups.map((g, i) => (
+            <li class:list={["flex-1", i > 0 && "border-l border-border md:border-t md:border-l-0"]}>
+              <a
+                href={`#${g.id}`}
+                data-use-link={g.id}
+                data-active={i === 0 ? "true" : "false"}
+                style={`--use-color:${g.color}`}
+                class="group flex items-center justify-between gap-3 px-3 py-3 text-[15px] font-medium text-muted transition-colors duration-200 hover:text-foreground data-[active=true]:text-foreground md:px-4"
+              >
+                <span class="flex items-center gap-3">
+                  <span class="transition-colors duration-200 group-data-[active=true]:text-(--use-color)">
+                    <Icon name={g.icon} weight="fill" size={16} />
+                  </span>
+                  {g.label}
+                </span>
+                <Icon name="check" weight="bold" size={14} class="invisible hidden scale-50 opacity-0 transition-[opacity,scale] duration-200 group-data-[active=true]:visible group-data-[active=true]:scale-100 group-data-[active=true]:opacity-100 md:block" />
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+
+    <div class="min-w-0 flex-1">
+      <UseGroup {...widgets}>
+        <UseRow title="Scrub it, type math, undo it.">
+          <div slot="media" class="bl-viewport flex min-h-80 items-center justify-center px-4 py-10 sm:px-10">
+            <FeelPanel />
+          </div>
+          <ol class="flex flex-col gap-2.5">
+            {
+              steps.map((s) => (
+                <li>
+                  <Kbd keys={s.keys} />{" "}
+                  {s.text}
+                </li>
+              ))
+            }
+          </ol>
+          <p class="flex items-start gap-2 text-xs leading-5">
+            <Icon name="info" size={14} class="mt-0.5" /> A browser sketch of the feel. In BUI these widgets are native, drawn by the C kit.
+          </p>
+        </UseRow>
+        <UseRow title="45 widgets and editors, from Python.">
+          <div slot="media" class={stage}>
+            <ThemedImage
+              shot="python-components"
+              fallback="images/components.png"
+              alt="Blender components from Python: a Render Properties editor with panels, sub-panels with header checkboxes, number fields, sliders, dropdowns, a color swatch and a progress bar"
+              class="img-outline h-auto max-h-[460px] w-auto max-w-full shadow-(--shadow)"
+            />
+          </div>
+          <p>
+            Panels, number sliders, dropdowns, tree views and progress bars: Blender's own, ported from{" "}
+            <code class="font-mono text-[0.88em]">interface_widgets.cc</code>, in Python, Rust, JavaScript and C.
+          </p>
+          <a href={href("docs/python/components-reference/")} class="inline-flex items-center gap-1.5 font-medium text-link hover:underline hover:underline-offset-4">
+            Every component <Icon name="arrow-right" size={14} />
+          </a>
+        </UseRow>
+      </UseGroup>
+
+      <UseGroup {...editors}>
+        <div class="lg:grid lg:grid-cols-2">
+          {
+            shots.map((s, i) => (
+              <UseRow title={s.title} size="half" first={i === 0}>
+                <a slot="media" href={href("docs/python/components-reference/")} class:list={[stage, "group h-64 sm:h-72"]}>
+                  <ThemedImage
+                    shot={s.shot}
+                    fallback={`images/shots/${s.shot}-dark.png`}
+                    alt={`${s.title}: ${s.body}`}
+                    class="img-outline h-auto max-h-full w-auto max-w-full object-contain shadow-(--shadow) transition-transform duration-500 ease-(--ease-out) group-hover:scale-[1.03]"
+                  />
+                </a>
+                <p>{s.body}</p>
+              </UseRow>
+            ))
+          }
+        </div>
+      </UseGroup>
+
+      <Feel {...interaction} />
+    </div>
+  </div>
+</section>
+
+<script>
+  // The side navigation lights up the group that holds the middle of the screen.
+  const links = new Map([...document.querySelectorAll<HTMLAnchorElement>("[data-use-link]")].map((a) => [a.dataset.useLink, a]));
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        for (const [id, a] of links) a.dataset.active = String(id === e.target.id);
+      }
+    },
+    { rootMargin: "-50% 0px -50% 0px" },
+  );
+  document.querySelectorAll<HTMLElement>("[data-use-group]").forEach((g) => observer.observe(g));
+</script>
+
+<style>
+  .use-stage {
+    background-color: var(--stage);
+  }
+</style>

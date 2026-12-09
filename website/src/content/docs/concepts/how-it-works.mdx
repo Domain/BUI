@@ -11,10 +11,13 @@ Every BUI app, in every language, takes the same short trip from your code to th
 
 This page walks the trip one layer at a time. You don't need any of it to build an app, but it's a good read before you tune performance or dig into the source.
 
+<ArchitectureMap />
+
 ## The five layers
 
 ```text
  your code      tkinter · Qt syntax · components · Rust (rsx!, HTML, CSS) · JavaScript / React · Dear ImGui · C
+                Lua · D · C# · Go · Ruby
                     │
  binding        a thin layer per language: turns your calls into kit nodes and properties
                     │
@@ -44,6 +47,7 @@ A **binding** is the thin layer that lets a language talk to the kit. Each one k
 - **JavaScript and React** reuse the Rust crate through a napi-rs addon. BUI runs its own message loop on a separate UI thread, and only the changes cross over: one `Int32Array` of operations per tick.
 - **Dear ImGui** is the real Dear ImGui. Its BUI backend lives in a kit `custom` node and draws ImGui's triangles through the same renderer.
 - **C** uses the kit directly, through `kit/include/BUI_kit.h`.
+- **Lua, D, C#, Go and Ruby** call that same header from their own language: a Lua C module, D declarations with wrappers (and an HTML, CSS and `rsx!` layer), C# functions generated from the header, Go over cgo (with MyGo-style views), and a Ruby C extension (with builder blocks).
 
 You can mix Python APIs in one process: windows, timers and the event loop are shared.
 
@@ -116,7 +120,7 @@ No default cubes were harmed in the extraction. They just weren't invited.
 | `core/`, `types/` | Blender's `blenlib` subset and data types |
 | `ui/`, `compat/` | Blender's original interface sources, kept for reference (not compiled by default) |
 | `api/` | A small, stable C ABI for hosts that bring their own renderer |
-| `bindings/` | Python, Rust, JavaScript (React, Svelte, Vue), Lua, D and Dear ImGui |
+| `bindings/` | Python, Rust, JavaScript (React, Svelte, Vue), Dear ImGui, Lua, D, C#, Go and Ruby |
 | `backends/qt/` | A C++ Qt/QPainter backend for drawing BUI inside Qt |
 
 For the full module map, read [ARCHITECTURE.md](https://github.com/ppmpreetham/BUI/blob/main/ARCHITECTURE.md).

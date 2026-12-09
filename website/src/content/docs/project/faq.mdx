@@ -4,7 +4,17 @@ sidebarLabel: FAQ
 description: Straight answers to what people ask most about BUI. Do you need Blender, is it a browser, how it compares with Electron, and what the GPL means for you.
 section: Project
 order: 20
-sources: ["README.md", "docs/tkinter.md", "docs/imgui.md", "docs/rust.md", "docs/javascript.md", "LICENSE", "CHANGELOG.md", "bindings/python/bui/_version.py"]
+sources:
+  [
+    "README.md",
+    "docs/tkinter.md",
+    "docs/imgui.md",
+    "docs/rust.md",
+    "docs/javascript.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "bindings/python/bui/_version.py",
+  ]
 ---
 
 Short, honest answers to the questions people ask most. If yours isn't here, [open an issue](https://github.com/ppmpreetham/BUI/issues): if one person asks, others are wondering too.
@@ -21,7 +31,7 @@ There are a few differences. Mainly, options that only change Tk's appearance (`
 
 ## Is it a web browser in Rust?
 
-**No.** There's no browser engine, no webview and no network. BUI takes HTML elements and CSS as a *UI language*: they're laid out with [taffy](https://github.com/DioxusLabs/taffy) and drawn by BUI's own engine, with Blender's widgets where you ask for them, in a native window.
+**No.** There's no browser engine, no webview and no network. BUI takes HTML elements and CSS as a _UI language_: they're laid out with [taffy](https://github.com/DioxusLabs/taffy) and drawn by BUI's own engine, with Blender's widgets where you ask for them, in a native window.
 
 JavaScript is optional, too: the Rust crate needs none, and the JavaScript packages drive the same engine.
 
@@ -65,7 +75,7 @@ BUI is young: its version is still 0.x. Much of it is complete and tested (the C
 
 All of the code was written by LLM coding agents. None was typed by hand. A human directs the work, sets the rules the agents follow (`AGENTS.md` in the repository) and reviews the results.
 
-The method matters. Instead of asking an agent to write a UI toolkit from scratch, the maintainer started from Blender's own UI sources and asked it to remove everything that isn't UI logic. Agents are much more reliable at removing than at generating, and what stays is Blender's code. The drawing and interaction code is ported from Blender's sources, and the behaviour is checked by tests (C, Python, Rust and JavaScript suites, the tkinter side-by-side programs and the GPU parity test).
+Instead of asking an agent to write a UI toolkit from scratch, we started from Blender's own UI sources and asked it to remove everything that isn't UI logic. Agents are much more reliable at removing than at generating, and what stays is Blender's code. We call it Vibe-Pruning.
 
 ## Why GPL?
 

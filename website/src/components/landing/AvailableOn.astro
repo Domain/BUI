@@ -1,0 +1,50 @@
+---
+// Where BUI runs, then where you write it: the platforms from README.md "Platforms" (iOS isn't built,
+// so it isn't here), and the dev tools (the editor extensions in addons/ and the `bui` CLI). Each has its
+// own logo (src/assets/platform-logos, sources in its README), sized to look about as large as the
+// others, the way mistral.ai/products/vibe shows its platforms.
+import { href } from "../../lib/href";
+
+const logos = import.meta.glob<string>("../../assets/platform-logos/*.svg", { query: "?raw", import: "default", eager: true });
+
+const targets = [
+  { name: "Windows", logo: "windows", size: 28, to: "docs/reference/platforms/" },
+  { name: "Linux", logo: "linux", size: 38, to: "docs/reference/platforms/" },
+  { name: "macOS", logo: "apple", to: "docs/reference/platforms/" },
+  { name: "Android", logo: "android", size: 36, to: "docs/concepts/android/" },
+  { name: "Web", logo: "webassembly", to: "docs/rust/webassembly/" },
+  { name: "VS Code", logo: "vscode", to: "docs/rust/editor-support/#vs-code-addonsbui-vscode", tool: true },
+  { name: "Zed", logo: "zed", to: "docs/rust/editor-support/#zed-addonsbui-zed", tool: true },
+  { name: "Terminal", logo: "terminal", to: "docs/start/bui-command/", tool: true },
+].map((t: { name: string; logo: string; to: string; size?: number; tool?: boolean }) => {
+  const svg = logos[`../../assets/platform-logos/${t.logo}.svg`];
+  if (!svg) throw new Error(`AvailableOn: no logo "${t.logo}" in src/assets/platform-logos`);
+  return { ...t, svg: svg.replace("<svg ", `<svg width="${t.size ?? 30}" height="${t.size ?? 30}" aria-hidden="true" focusable="false" `) };
+});
+---
+
+<div class="flex flex-col items-center gap-10 border-b border-border px-5 py-10 sm:px-10 md:py-12">
+  {
+    [
+      { label: "Available on", items: targets.filter((t) => !t.tool), cols: "grid-cols-3 sm:grid-cols-5 max-w-2xl" },
+      { label: "Dev tools", items: targets.filter((t) => t.tool), cols: "grid-cols-3 max-w-sm" },
+    ].map((g) => (
+      <div class="flex w-full flex-col items-center gap-6">
+        <p class="text-sm text-muted">{g.label}</p>
+        <ul class:list={["grid w-full gap-y-6", g.cols]}>
+          {g.items.map((t) => (
+            <li>
+              <a
+                href={href(t.to)}
+                class="group flex flex-col items-center gap-3 py-2 text-[15px] text-foreground transition-colors duration-150 hover:text-link focus-visible:text-link"
+              >
+                <span class="flex size-10 items-center justify-center text-foreground transition-transform duration-200 ease-(--ease-out) group-hover:-translate-y-0.5" set:html={t.svg} />
+                {t.name}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ))
+  }
+</div>

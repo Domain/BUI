@@ -95,6 +95,28 @@ The policy is bound to the repository's GitHub IDs at the first successful push.
 private repository stays active for 7 days only until that first push. Each run trades the job's
 OIDC token for an API key that is valid for one hour.
 
+## VS Code extension (`BUI rsx!`)
+
+`addons/bui-vscode` is released on its own, with its own version, by `.github/workflows/vscode.yml`.
+Bump `version` in its `package.json`, add a `## <version>` section to its `CHANGELOG.md`, then push
+a tag `bui-vscode-v<version>` (it must not start with `v`, which would start `release.yml`). The
+workflow packages `bui-rsx-<version>.vsix`, attaches it to a GitHub Release that is not marked
+"latest", and publishes it to the Visual Studio Marketplace and Open VSX with `--skip-duplicate`.
+A store without a token is skipped with a warning; the GitHub Release always gets the `.vsix`.
+
+One-time setup:
+
+1. **Marketplace publisher.** Sign in at <https://marketplace.visualstudio.com/manage> with a
+   Microsoft account and create the publisher `ppmpreetham` (the `publisher` in `package.json`).
+2. **Marketplace token.** At <https://dev.azure.com>, create an organization if you have none, then
+   User settings > Personal access tokens > New token: organization **All accessible
+   organizations**, scope **Marketplace > Manage**. Add it as the repository secret `VSCE_PAT`.
+3. **Open VSX.** Sign in at <https://open-vsx.org> with GitHub, sign the publisher agreement
+   (Settings > Profile), create an access token (Settings > Access Tokens) and add it as the secret
+   `OVSX_PAT`. Create the namespace once: `npx ovsx create-namespace ppmpreetham -p <token>`.
+
+The first Marketplace publish of a new extension can take a few minutes to appear in search.
+
 ## Releasing everything at once
 
 One command does the whole release:

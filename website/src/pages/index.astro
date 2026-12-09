@@ -7,11 +7,12 @@ import Icon from "../components/site/Icon.astro";
 import Hero from "../components/landing/Hero.astro";
 import Section from "../components/landing/Section.astro";
 import Ways from "../components/landing/Ways.astro";
-import Feel from "../components/landing/Feel.astro";
 import Glance from "../components/landing/Glance.astro";
 import Platforms from "../components/landing/Platforms.astro";
+import AvailableOn from "../components/landing/AvailableOn.astro";
+import Faq from "../components/landing/Faq.astro";
 import Coming from "../components/landing/Coming.astro";
-import Components from "../components/landing/Components.astro";
+import Showcase from "../components/landing/Showcase.astro";
 import Addons from "../components/landing/Addons.astro";
 import { href } from "../lib/docs";
 ---
@@ -44,16 +45,6 @@ import { href } from "../lib/docs";
       <div class="hatch h-10 border-y border-border" aria-hidden="true"></div>
 
       <Section
-        id="components"
-        title="Blender's own widgets, as components"
-        lede="Not look-alikes: the number fields, sliders, color picker and node editor are ported from Blender's source, behaviour included."
-      >
-        <Components />
-      </Section>
-
-      <div class="hatch h-10 border-y border-border" aria-hidden="true"></div>
-
-      <Section
         id="addons"
         title="Multiple addons"
         lede="Charts, dockable panels and more, built on the same renderer and ready to drop into your app."
@@ -63,17 +54,12 @@ import { href } from "../lib/docs";
 
       <div class="hatch h-10 border-y border-border" aria-hidden="true"></div>
 
-      <Section
-        id="feel"
-        title="Blender's interaction rules, in your app"
-        lede="The habits Blender users rely on all day come along for free, in every language BUI speaks."
-      >
-        <Feel />
-      </Section>
+      <Showcase />
 
       <div class="hatch h-10 border-y border-border" aria-hidden="true"></div>
 
-      <Section id="platforms" title="Native on desktop and Android" lede="Windows, Linux, macOS and Android today. iOS isn't built yet.">
+      <Section id="platforms" title="Native on desktop and Android" lede="Windows, Linux, macOS and Android today, Rust apps in a browser too, with the bui command and rsx! support for VS Code and Zed. iOS isn't built yet.">
+        <AvailableOn />
         <Platforms />
       </Section>
 
@@ -82,7 +68,7 @@ import { href } from "../lib/docs";
       <Section
         id="coming"
         title="On the roadmap"
-        lede="Honest status: these aren't built yet. Follow along, or pick one up."
+        lede="What's next, and what still has work ahead. Everything that already works is on the full roadmap."
       >
         <Coming />
         <p class="border-t border-border px-5 py-4 text-sm sm:px-8">
@@ -91,6 +77,10 @@ import { href } from "../lib/docs";
           </a>
         </p>
       </Section>
+
+      <div class="hatch h-10 border-y border-border" aria-hidden="true"></div>
+
+      <Faq />
 
       <section class="relative overflow-hidden border-t border-border bg-stage px-5 py-16 text-foreground sm:px-10 md:py-24" aria-labelledby="cta-title">
         <div class="cta-hatch absolute inset-0" aria-hidden="true"></div>

@@ -1,0 +1,34 @@
+---
+// Splits a rendered page into one disclosure row per question: each <h2> that ends in "?" and the
+// content up to the next <h2>. Other sections ("Next steps") are left out. Relative links are
+// resolved against `page`, the URL the content was written for.
+import Icon from "../site/Icon.astro";
+
+interface Props {
+  page: string;
+}
+
+const html = await Astro.slots.render("default");
+const base = new URL(Astro.props.page, "https://site.invalid");
+const rows = html
+  .replace(/href="(\.\.?\/[^"]*)"/g, (_, rel: string) => `href="${new URL(rel, base).pathname}"`)
+  .split(/(?=<h2[\s>])/)
+  .flatMap((part) => {
+    const m = /^<h2[^>]*>([\s\S]*?)<\/h2>([\s\S]*)$/.exec(part);
+    return m && m[1].trim().endsWith("?") ? [{ q: m[1], a: m[2] }] : [];
+  });
+---
+
+<div>
+  {
+    rows.map((r, i) => (
+      <details name="faq" open={i === 0} class="group border-b border-border last:border-b-0">
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-6 px-5 py-5 text-lg font-medium transition-colors duration-150 hover:bg-surface/60 sm:px-8 md:text-xl [&::-webkit-details-marker]:hidden">
+          <span set:html={r.q} />
+          <Icon name="caret-down" size={18} class="text-muted transition-transform duration-200 group-open:rotate-180" />
+        </summary>
+        <div class="prose max-w-[72ch] px-5 pb-7 text-muted sm:px-8" set:html={r.a} />
+      </details>
+    ))
+  }
+</div>

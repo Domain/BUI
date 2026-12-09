@@ -507,3 +507,42 @@ fn dragging_back_out_of_a_stretch_follows_the_finger() {
     v.drag(50.0); // the finger comes back 50 px
     assert!((v.stretch() - before + 50.0).abs() < 0.5, "{before} -> {}", v.stretch());
 }
+
+#[test]
+fn drain_front_matches_one_by_one_and_is_fast() {
+    use blenderui_vlist::{ItemSource, Message, VecSource};
+    use std::time::Instant;
+
+    let items = |n: usize| (0..n).map(|i| Message { id: i as u64 + 1, text: "x".repeat(i % 7), ..Message::default() }).collect::<Vec<_>>();
+    let (mut bulk, mut slow) = (VecSource::from_messages(items(40)), VecSource::from_messages(items(40)));
+    let bytes = bulk.drain_front(25);
+    let expected: u64 = (0..25).map(|_| slow.remove(0).text.len() as u64).sum();
+    assert_eq!(bytes, expected);
+    assert_eq!((bulk.len(), bulk.bytes(0..bulk.len())), (slow.len(), slow.bytes(0..slow.len())));
+    assert_eq!(bulk.get(0).map(|m| m.id), slow.get(0).map(|m| m.id));
+
+    let mut big = VecSource::from_messages(items(50_000));
+    let start = Instant::now();
+    big.drain_front(49_900);
+    assert_eq!(big.len(), 100);
+    assert!(start.elapsed().as_millis() < 200, "50K drained in {:?}", start.elapsed());
+}
+
+#[test]
+fn prepend_keeps_byte_totals() {
+    use blenderui_vlist::{ItemSource, Message, VecSource};
+
+    let made = |ids: std::ops::Range<u64>| ids.map(|i| Message { id: i, text: "y".repeat((i % 5) as usize + 1), ..Message::default() }).collect::<Vec<_>>();
+    let mut grown = VecSource::from_messages(made(50..60));
+    grown.prepend(made(40..50));
+    grown.prepend(made(30..40));
+    let whole = VecSource::from_messages(made(30..60));
+    assert_eq!(grown.len(), whole.len());
+    for (a, b) in [(0, 30), (0, 5), (7, 19), (29, 30), (12, 12)] {
+        assert_eq!(grown.bytes(a..b), whole.bytes(a..b), "bytes {a}..{b}");
+    }
+    assert_eq!(grown.index_of(45), whole.index_of(45));
+    grown.set_text(3, "longer text");
+    let removed = grown.remove(10);
+    assert_eq!(grown.bytes(0..grown.len()), whole.bytes(0..30) - removed.text.len() as u64 + ("longer text".len() as u64 - whole.get(3).map_or(0, |m| m.text.len() as u64)));
+}

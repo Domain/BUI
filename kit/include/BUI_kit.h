@@ -940,6 +940,8 @@ typedef struct BKTextSpan {
 } BKTextSpan;
 void BK_textarea_set_spans(BKNode *n, const BKTextSpan *spans, int count);
 int BK_textarea_index_at(BKNode *n, int x, int y); /* window coordinates -> byte offset */
+/* The window position (device pixels) of the top-left of the glyph at `offset`, and the line height. */
+void BK_textarea_pos(BKNode *n, int offset, float *r_x, float *r_y, float *r_h);
 void BK_textarea_see(BKNode *n, int offset);
 
 /* -- tree columns ------------------------------------------------------------------------ */

@@ -1,5 +1,8 @@
 // Every component here is available in every .mdx page without an import
 // (src/pages/docs/[...slug].astro passes them to <Content components>).
+export { default as AnimExample } from "./AnimExample.astro";
+export { default as AnimPreview } from "./AnimPreview.astro";
+export { default as ArchitectureMap } from "./ArchitectureMap.astro";
 export { default as Badge } from "./Badge.astro";
 export { default as Callout } from "./Callout.astro";
 export { default as Card } from "./Card.astro";

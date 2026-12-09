@@ -42,6 +42,8 @@ The properties with their own fast path are `x`, `y`, `z`, `scale`, `scaleX`, `s
 
 ## GSAP
 
+<AnimPreview demo="javascript/gsap-intro">
+
 ```js title="gsap.js"
 import { gsap } from '@blender-ui/native/gsap'
 
@@ -60,6 +62,8 @@ t.pause(); t.seek(0.5); t.reverse(); t.progress(0.25)
 await t // resolves when it ends
 ```
 
+</AnimPreview>
+
 The module exports `gsap` (also the default export), `CustomEase`, and the classes `Tween` and `Timeline`.
 
 ### Targets
@@ -76,10 +80,14 @@ The first argument of `to`, `from`, `fromTo` and `set` is what to animate:
 
 Anything else throws a `TypeError`.
 
+<AnimPreview demo="javascript/counter">
+
 ```js title="counter.js"
 const state = { score: 0 }
 gsap.to(state, { score: 100, duration: 2, onUpdate () { label.textContent = Math.round(state.score) } })
 ```
+
+</AnimPreview>
 
 ### gsap.to, from, fromTo, set
 
@@ -130,10 +138,14 @@ gsap.set(targets, vars): Tween
 
 Inside a callback, `this` is the tween. A callback that throws doesn't stop the animation; the error is thrown again on its own, so you still see it. Each callback costs one event from the engine each time it runs, so an `onUpdate` costs one per frame.
 
+<AnimPreview demo="javascript/callbacks">
+
 ```js
 gsap.to('#bar', { width: 300, onComplete: log, onCompleteParams: ['bar', 'done'] })
 function log (name, what) { console.log(name, what, this.progress()) } // this: the tween
 ```
+
+</AnimPreview>
 
 ### Tween controls
 
@@ -170,6 +182,8 @@ gsap.timeline(vars?: TimelineVars): Timeline
 
 A timeline places tweens in time. It takes every tween option above (`repeat`, `yoyo`, `paused`, `timeScale`, the callbacks) plus `defaults`: options that its children's vars leave out.
 
+<AnimPreview demo="javascript/timeline">
+
 ```js title="intro.js"
 const tl = gsap.timeline({ defaults: { duration: 0.6, ease: 'power2.out' }, repeat: -1, repeatDelay: 1 })
 tl.from('.title', { y: 40, opacity: 0 })
@@ -178,6 +192,8 @@ tl.from('.title', { y: 40, opacity: 0 })
   .from('.cta', { scale: 0.8, opacity: 0, stagger: 0.1 }, 'buttons')
   .call(() => console.log('shown'), null, '>')
 ```
+
+</AnimPreview>
 
 A `Timeline` has every control of a `Tween`, and these methods. Each returns the timeline.
 
@@ -234,6 +250,8 @@ gsap.registerPlugin(...plugins): void
 
 `CustomEase.create` turns an SVG path from (0, 0) to (1, 1) into an ease and gives it a name. It returns the name, which any `ease` option then takes. A path it can't read throws a `SyntaxError`.
 
+<AnimPreview demo="javascript/custom-ease">
+
 ```js
 import { gsap, CustomEase } from '@blender-ui/native/gsap'
 
@@ -241,9 +259,13 @@ CustomEase.create('hop', 'M0,0 C0.2,0.8 0.4,1 1,1')
 gsap.to('#ball', { y: -80, ease: 'hop' })
 ```
 
+</AnimPreview>
+
 `gsap.registerPlugin(CustomEase)` does nothing, so code that registers it keeps working. Any other plugin throws a `TypeError`, because it isn't here.
 
 ## Motion
+
+<AnimPreview demo="javascript/motion-intro">
 
 ```js title="motion.js"
 import { animate, motionValue, stagger } from '@blender-ui/native/motion'
@@ -255,6 +277,8 @@ const x = motionValue(0)
 animate(x, 100, { type: 'spring', bounce: 0.25, duration: 0.5 })
 animate(0, 100, { onUpdate: v => console.log(v) })
 ```
+
+</AnimPreview>
 
 The module exports `animate`, `stagger`, `motionValue`, `MotionValue`, `isMotionValue` and `AnimationPlaybackControls`.
 
@@ -270,9 +294,13 @@ animate(from: number, to: number, options?): AnimationPlaybackControls
 - **A motion value:** animates it to `to`, a value or an array of keyframes.
 - **A number:** animates from `from` to `to`, and gives each frame's value to `onUpdate`.
 
+<AnimPreview demo="javascript/count">
+
 ```js title="count.js"
 animate(0, 1250, { duration: 1.5, ease: 'easeOut', onUpdate: (v) => { label.textContent = Math.round(v) } })
 ```
+
+</AnimPreview>
 
 `animate` uses Motion's defaults: a spring for `x`, `y`, `scale` and `rotate` when you give one target value and no `duration` or `ease`, and a 0.3 s eased tween for everything else (0.8 s for keyframes). With a `type` or a `duration`, the default ease is `easeInOut`.
 
@@ -318,12 +346,16 @@ Animation sequences (`animate([[a, {...}], [b, {...}]])`) throw a `TypeError`: t
 
 **Per property:** a key of the transition that isn't an option is a property's own transition. `default` holds the options for the rest.
 
+<AnimPreview demo="javascript/per-property">
+
 ```js
 animate('#card', { x: 200, opacity: 1 }, {
   x: { type: 'spring', stiffness: 300 },
   default: { duration: 0.2, ease: 'linear' },
 })
 ```
+
+</AnimPreview>
 
 ### Callbacks of animate
 
@@ -368,6 +400,8 @@ As `delay: stagger(0.05)`, each target starts `each` seconds after the one befor
 
 A motion value is a number (or a CSS value) the engine animates. Bind it to a style property and the element follows it every frame, with no JavaScript per frame.
 
+<AnimPreview demo="javascript/follow">
+
 ```js title="follow.js"
 import { motionValue, animate } from '@blender-ui/native/motion'
 
@@ -376,6 +410,8 @@ box.style = { width: 40, height: 40, x }          // bound: the box follows x
 x.on('change', (v) => { readout.textContent = v.toFixed(0) })
 animate(x, 300, { type: 'spring', bounce: 0.4 })
 ```
+
+</AnimPreview>
 
 ```ts
 motionValue<T>(init = 0, app?: App): MotionValue<T>
@@ -400,6 +436,8 @@ isMotionValue(v): boolean
 
 Any element takes Motion's props with `setMotion`:
 
+<AnimPreview demo="javascript/set-motion">
+
 ```js
 el.setMotion('initial', { opacity: 0, y: 20 })
 el.setMotion('animate', { opacity: 1, y: 0 })
@@ -409,6 +447,8 @@ el.setMotion('drag', 'x')
 el.setMotion('layout', true)
 el.style = { x: motionValue(0) }        // a motion value bound to a property
 ```
+
+</AnimPreview>
 
 ```ts
 el.setMotion(name: keyof MotionProps, value: MotionProps[name] | null): void
@@ -440,15 +480,21 @@ A **target** is an object of properties, optionally with its own `transition`: `
 
 ### Variants
 
+<AnimPreview demo="javascript/variants">
+
 ```js
 card.setMotion('variants', { hidden: { opacity: 0, y: 20 }, shown: { opacity: 1, y: 0 } })
 card.setMotion('initial', 'hidden')
 card.setMotion('animate', 'shown')
 ```
 
+</AnimPreview>
+
 ### Exit animations
 
 An element with an `exit` that you remove (`parent.removeChild(el)`) stays where it is and animates out, then goes. Put it back in the tree during the exit and it stays.
+
+<AnimPreview demo="javascript/exit">
 
 ```js
 toast.setMotion('exit', { opacity: 0, height: 0 })
@@ -456,11 +502,15 @@ toast.setMotion('transition', { duration: 0.25 })
 list.removeChild(toast) // fades and shrinks, then leaves
 ```
 
+</AnimPreview>
+
 ### Motion values in style
 
 `el.style = { x: mv, width: 40 }` binds every motion value in the object; the plain values become the inline style. Setting the style to a string, or to `null`, lets go of the values. A signal of a style object, or a signal whose value is a motion value, binds the same way.
 
 ## In React
+
+<AnimPreview demo="javascript/react-card">
 
 ```jsx title="Card.jsx"
 import { motion, useMotionValue, useSpring, useTransform } from '@blender-ui/react/motion'
@@ -468,6 +518,8 @@ import { motion, useMotionValue, useSpring, useTransform } from '@blender-ui/rea
 <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
             whileHover={{ scale: 1.05 }} transition={{ type: 'spring', stiffness: 400 }} />
 ```
+
+</AnimPreview>
 
 Every host element takes the props of the [table above](#motion-props-on-every-element) as JSX props, with `"jsxImportSource": "@blender-ui/react"` for their types. `motion.div` is only a name for `div`: there is no wrapper component, and a render sends only the props that changed.
 
@@ -485,6 +537,8 @@ Every host element takes the props of the [table above](#motion-props-on-every-e
 | `AnimatePresence` | Passes its children through. Exits already work everywhere, so code that uses it keeps working. |
 | `animate`, `stagger`, `motionValue`, `MotionValue`, `isMotionValue` | The functions of `@blender-ui/native/motion`. |
 
+<AnimPreview demo="javascript/react-progress">
+
 ```jsx title="Progress.jsx"
 function Progress () {
   const progress = useMotionValue(0)
@@ -493,6 +547,8 @@ function Progress () {
   return <div style={{ height: 6, width }} onClick={() => progress.set(Math.random())} />
 }
 ```
+
+</AnimPreview>
 
 - **Motion values:** `style={{ width: mv }}` follows a value without rendering the component again.
 - **Derived values:** `useSpring` and `useTransform` update each time JavaScript sees the source change: a `set()`, or a frame of an animation started after the hook subscribed.
@@ -523,10 +579,14 @@ A name the engine doesn't know falls back to `linear`, as GSAP does. It doesn't 
 
 `el.animate(keyframes, options)` runs for real, on the same engine. It returns an `Animation`.
 
+<AnimPreview demo="javascript/waapi">
+
 ```js
 const a = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out', fill: 'forwards' })
 await a.finished
 ```
+
+</AnimPreview>
 
 **Keyframes** are an array of frames (`[{ opacity: 0 }, { opacity: 1 }]`) or an object of arrays (`{ opacity: [0, 1] }`). A frame may have an `offset` (0 to 1) and an `easing` for the segment that starts at it.
 
@@ -567,6 +627,8 @@ The engine can't yet put a style back the way it was. After `cancel()`, the firs
 
 **Status: built.** Svelte's `transition:`, `in:` and `out:` run on this engine with no import: Svelte calls `el.animate()` with the transition's `css`, and the engine runs it. A transition that only has `tick` runs in Svelte's own loop.
 
+<AnimPreview demo="javascript/svelte-fly">
+
 ```svelte
 <script>
   import { fly } from 'svelte/transition'
@@ -574,6 +636,8 @@ The engine can't yet put a style back the way it was. After `cancel()`, the firs
 </script>
 {#if open}<div transition:fly={{ y: 20, duration: 300 }}>hello</div>{/if}
 ```
+
+</AnimPreview>
 
 An outro keeps the element until it ends, and showing it again during the outro keeps one element. Svelte cancels a finished animation, so give an element that transitions explicit styles (see the `cancel()` note above). `app.advanceClock(ms)` steps a transition in tests (`bindings/svelte/test/svelte.test.js`). `use:motion` and the `spring` and `tweened` stores are not built.
 
@@ -606,6 +670,8 @@ app.advanceClock(ms: number): Promise<void>
 
 It sends every window's pending changes, moves the animation clock `ms` milliseconds forward, and renders that frame in every window. The promise resolves once that step's callbacks (`onUpdate` and the rest) have run.
 
+<AnimPreview demo="javascript/slide-test">
+
 ```js title="slide.test.js"
 const test = require('node:test')
 const assert = require('node:assert')
@@ -628,18 +694,39 @@ test('the box slides halfway in half the time', async (t) => {
 })
 ```
 
+</AnimPreview>
+
 <Callout type="tip" title="Turn lag smoothing off in tests">
 A step longer than 500 ms counts as a stall and moves the clock only 33 ms. Call `gsap.ticker.lagSmoothing(0)` once before steps that long.
 </Callout>
 
 ## Examples
 
-`examples/animation/` has four small windows, each run with `node examples/animation/<name>.js`, or saved as frames with `BUI_SHOT=out.png BUI_SHOT_MS=100,500,3000`:
+`examples/animation/` has four small windows, each run with `node examples/animation/<name>.js`, or saved as frames with `BUI_SHOT=out.png BUI_SHOT_MS=100,500,3000`. Each one is shown here beside a live version: the same elements and the same `gsap` and `motion` calls, run in your browser by the real GSAP and Motion libraries.
 
-- `hero.js`: a headline whose letters rise one by one, one GSAP timeline with position strings.
-- `cards.js`: a card grid with staggered entrance, spring tilt on hover and counting numbers.
-- `magnetic.js`: buttons that lean toward the pointer and snap back with a spring.
-- `playground.js`: a marquee, a draggable puck and an equalizer.
+### Hero intro
+
+A headline whose letters rise one by one: one GSAP timeline with position strings.
+
+<AnimExample name="hero" />
+
+### Cards
+
+A card grid with a staggered entrance, a spring tilt on hover and counting numbers. Hover a card.
+
+<AnimExample name="cards" />
+
+### Magnetic buttons
+
+Buttons that lean toward the pointer and snap back with a spring. Move the pointer over them.
+
+<AnimExample name="magnetic" />
+
+### Playground
+
+A marquee, a puck to drag and fling, and an equalizer. In the browser the puck uses GSAP's Draggable, standing in for BUI's `drag` props.
+
+<AnimExample name="playground" />
 
 React and Svelte: `bindings/react/test/motion.test.js` and `bindings/svelte/test/svelte.test.js` are small runnable examples of `motion.div`, `useTransform`, `AnimatePresence` and Svelte transitions. `bindings/node/test/anim.test.js` covers GSAP, `animate`, the Motion props and Web Animations.
 

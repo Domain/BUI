@@ -80,6 +80,8 @@ pub(crate) struct WidgetSpec {
     /// The element's own `checked` attribute (the app's), which a user's change is kept against.
     pub attr_checked: bool,
     pub disabled: bool,
+    /// `autofocus`: a field that appears with it takes the keyboard focus (and starts editing) once placed.
+    pub autofocus: bool,
     pub name: Option<String>,
     /// Drawn like a browser's form control (plain HTML outside `styled`);
     /// false: a Blender widget (inside `styled`, or a Blender component).
@@ -183,6 +185,7 @@ impl WidgetSpec {
             live: attr(attrs, "live").is_some(),
             attr_checked: false,
             disabled: attr(attrs, "disabled").is_some(),
+            autofocus: attr(attrs, "autofocus").is_some(),
             name: attr(attrs, "name").map(str::to_owned),
             html: false,
             bare: false,
@@ -359,11 +362,13 @@ pub(crate) struct Widgets {
     pub nodes: HashMap<Key, WidgetNode>,
     /// Set while Rust writes values, so the kit's change echoes are ignored.
     pub syncing: bool,
+    /// A just-created `autofocus` field the window focuses after placing it.
+    pub focus: Option<Key>,
 }
 
 impl Widgets {
     pub(crate) fn new() -> Widgets {
-        Widgets { nodes: HashMap::new(), syncing: false }
+        Widgets { nodes: HashMap::new(), syncing: false, focus: None }
     }
 
     /// Ensure the kit node for `key` exists and matches `spec`; returns its
@@ -376,7 +381,9 @@ impl Widgets {
             unsafe { sys::BK_node_free(w.node) };
         }
         self.syncing = true;
+        let mut made = false;
         let entry = self.nodes.entry(key).or_insert_with(|| {
+            made = true;
             // SAFETY: plain constructor calls on a fresh node.
             let node = unsafe { sys::BK_node_new(spec.kind.class().as_ptr()) };
             unsafe {
@@ -396,6 +403,9 @@ impl Widgets {
         let mut nat = [0i32; 2];
         // SAFETY: valid node, two-int out array.
         unsafe { sys::BK_node_natural(entry.node, nat.as_mut_ptr()) };
+        if made && spec.autofocus {
+            self.focus = Some(key);
+        }
         // browser-look controls keep the browser's sizes
         let (mw, mh) = if spec.html { (0.0, 0.0) } else { spec.kind.min_size() };
         ((nat[0] as f32 / scale).max(mw), (nat[1] as f32 / scale).max(mh))
@@ -657,8 +667,11 @@ fn sync(n: *mut sys::BKNode, old: Option<&WidgetSpec>, spec: &WidgetSpec) {
         }
         if old.is_none_or(|o| o.text != spec.text) {
             if let Some(t) = &spec.text {
-                // the textarea takes its whole text as "value"
-                set_str(if spec.kind == WKind::TextArea { c"value" } else { c"text" }, t);
+                // the textarea takes its whole text as "value"; one that already holds it keeps its caret and colored ranges
+                let held = spec.kind == WKind::TextArea && CStr::from_ptr(sys::BK_get_str(n, c"value".as_ptr())).to_bytes() == t.as_bytes();
+                if !held {
+                    set_str(if spec.kind == WKind::TextArea { c"value" } else { c"text" }, t);
+                }
             }
         }
         if old.is_none_or(|o| (o.value, o.html) != (spec.value, spec.html)) {

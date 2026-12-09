@@ -1,0 +1,29 @@
+---
+// The landing page's FAQ: the questions of docs/project/faq.mdx (its single source), each a
+// disclosure row. Opening one closes the others (<details name>), with no JavaScript.
+import { getEntry, render } from "astro:content";
+import * as mdxComponents from "../docs";
+import FaqRows from "./FaqRows.astro";
+import Icon from "../site/Icon.astro";
+import { href } from "../../lib/href";
+
+const faq = await getEntry("docs", "project/faq");
+if (!faq) throw new Error("Faq: src/content/docs/project/faq.mdx is missing");
+const { Content } = await render(faq);
+---
+
+<section id="faq" aria-labelledby="faq-title" class="grid scroll-mt-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+  <div class="border-b border-border px-5 py-10 sm:px-10 md:py-14 lg:border-r lg:border-b-0 lg:px-12" data-reveal>
+    <div class="flex flex-col gap-6 lg:sticky lg:top-24">
+      <h2 id="faq-title" class="max-w-[12ch] text-balance text-4xl font-light leading-[1.05] tracking-[-0.03em] sm:text-6xl">
+        Frequently asked questions.
+      </h2>
+      <a href={href("docs/project/faq/")} class="inline-flex items-center gap-1.5 text-sm font-medium text-link hover:underline hover:underline-offset-4">
+        All answers, with links <Icon name="arrow-right" size={14} />
+      </a>
+    </div>
+  </div>
+  <FaqRows page={href("docs/project/faq/")}>
+    <Content components={mdxComponents} />
+  </FaqRows>
+</section>

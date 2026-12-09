@@ -1,0 +1,205 @@
+---
+title: Your first app, in D
+sidebarLabel: First app (D)
+description: "Read hello.d line by line (a slider and a button in a native window) and learn the D binding's basics: nodes, properties, events, the packer, the context and the window loop."
+section: Tutorials
+order: 90
+languages: ["d"]
+badges: ["10 minutes", "Beginner"]
+sources: ["bindings/d/README.md", "bindings/d/examples/hello.d", "bindings/d/examples/headless.d", "bindings/d/dub.json", "dub.json", "bindings/d/source/bui/node.d", "bindings/d/source/bui/context.d", "bindings/d/source/bui/window.d", "bindings/d/source/bui/raster.d", "docs/d.md"]
+---
+
+The D binding is a DUB package called `blenderui`. It wraps BUI's C kit in D classes and delegates, so you write `new Node("slider")` instead of `BK_node_new("slider")`, and a handler is a D closure instead of a C callback.
+
+This tutorial reads `bindings/d/examples/hello.d` from top to bottom. It's about 40 lines: a **Size** slider and an **Apply** button in a native window. It's the same program as the [C tutorial](../first-app-c/), so you can put the two side by side.
+
+<Callout type="note" title="What you need">
+A D compiler with `dub`. The package is tested with LDC 1.43 (the DMD 2.113 front end); DMD 2.113 or newer should also work. You also need CMake and a C compiler: on Windows the Visual Studio C++ tools, on Linux a normal GCC or Clang toolchain. There's no separate BUI install. The first DUB build compiles the C kit into `bindings/d/.bui/`, so it takes a while; later builds reuse it.
+</Callout>
+
+## Build and run it
+
+From a clone of the repository:
+
+```sh
+cd bindings/d
+dub run --config=hello
+```
+
+A small window opens with a **Size** slider and an **Apply** button. Drag the slider and watch your terminal: every change prints a line. Click **Apply** and the program prints `clicked` and exits.
+
+`hello` opens a real window. On a machine without a display, such as a CI job, run `dub run --config=headless` instead (see [below](#or-render-without-a-window)).
+
+## The code, line by line
+
+<Steps>
+
+1. **Import the package.**
+
+   ```d
+   import bui;
+   import std.stdio;
+   ```
+
+   `import bui;` gives you everything: the raw C declarations (`bui.kit`, `bui.gpu`, `bui.capi`), the wrappers (`Node`, `Context`, `Window` and the rest) and the HTML, CSS and RSX layer. `std.stdio` is only here for `writeln`.
+
+2. **Create the root node.**
+
+   ```d
+   auto root = new Node("frame");
+   root.set("padding", 8);
+   ```
+
+   Everything on screen is a node, made by type name. A `frame` is a container. Others include `column`, `row`, `panel`, `label`, `button`, `checkbox`, `slider`, `text`, `tree` and `canvas`; the [D overview](../../d/overview/) lists them.
+
+   You configure a node with **properties**, by name. `set` takes a number, a bool, a string or a colour, and `num`, `str` and `color` read them back. Here, 8 pixels of padding.
+
+   `new Node(type)` **owns** its C node. You free it at the end.
+
+3. **Add a slider and listen for changes.**
+
+   ```d
+   auto size = new Node("slider");
+   size.set("label", "Size");
+   size.set("min", 0);
+   size.set("max", 10);
+   size.set("value", 2.5);
+   size.onChange((NodeEvent e) {
+       writeln("size = ", e.node.num("value"));
+   });
+   ```
+
+   `onChange` adds a handler for `BK_EV_CHANGE`. A handler is a `void delegate(NodeEvent)`, so a closure works. The event carries the node (`e.node`), the kind, and a few extra values for some kinds. Here you read the slider's new `value` back with `num`.
+
+   `onClick`, `onSubmit`, `onActivate`, `onToggle` and `onBrowse` are the other shorthands. `on(handler)` gets every event, and `on(kind, handler)` gets one `BK_EV_*` kind.
+
+4. **Put it in the frame and pack it.**
+
+   ```d
+   root.add(size);
+   size.pack("fill", 1);
+   ```
+
+   - `add(child)` appends the slider to the frame. It takes an optional index too.
+   - A child of a frame is placed by a **geometry manager**, exactly as in Tk. `pack` sets the node's manager to Tk's packer and sets one option. For the packer, `fill` is 1 for x, 2 for y and 3 for both.
+   - `grid` and `place` are the other two managers.
+
+5. **Add a button.**
+
+   ```d
+   auto apply = new Node("button");
+   apply.set("text", "Apply");
+   apply.onClick((NodeEvent) {
+       writeln("clicked");
+       quit();
+   });
+   root.add(apply);
+   apply.pack("fill", 1).pack("pady0", 6);
+   ```
+
+   The same pattern. This handler ignores the event, so the parameter has no name. `quit()` stops the window loop after the current message, so clicking **Apply** ends the program.
+
+   `pack` returns the node, so you can chain options. `pady0` is the padding above the button (`pady1` would be below), so it sits 6 pixels under the slider. `set` and the `on*` methods return the node too.
+
+6. **Make a context.**
+
+   ```d
+   auto context = new Context(root);
+   ```
+
+   A `Context` owns a tree's live state: input, hover, focus, popups and undo. It renders the tree and dispatches events to your handlers. The context keeps its root node alive.
+
+7. **Open a window and run the loop.**
+
+   ```d
+   auto window = new Window(context, "BUI from D", 320, 120);
+   window.show();
+   run();
+   ```
+
+   `Window` puts the context in a native window: Win32 on Windows, X11 on Linux (Wayland when it's available), and the experimental Cocoa host on macOS. The window supplies the host services, such as cursors, the clipboard and timers.
+
+   `run()` handles messages until every window is closed, or until something calls `quit()`. Your handlers run inside it.
+
+   `hello.d` doesn't check for a window system first. If you need to, `windowSupported()` tells you whether native windows are available.
+
+8. **Clean up.**
+
+   ```d
+   window.free();
+   context.free();
+   root.free();
+   ```
+
+   `free()` releases the C object. It's safe to call more than once, and the destructors call it too. `Window` keeps its `Context` alive and `Context` keeps its root, so the order doesn't matter. Freeing them yourself just makes it happen now instead of when the GC runs.
+
+</Steps>
+
+## Or render without a window
+
+`examples/headless.d` builds a similar tree, then renders into a `Raster` (an image in memory) and clicks the button with simulated input:
+
+```d
+auto context = new Context(root);
+auto raster = new Raster(320, 200);
+
+const regions = context.render(raster, true);
+```
+
+```d
+const rect = button.rect();
+context.press(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2, 0);
+context.release(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2, 0);
+writeln("clicks: ", clicks, "; needs render: ", context.needsRender());
+```
+
+`render(raster, full)` returns how many regions it redrew; `true` forces a whole frame. `rect()` gives the node's `[x, y, w, h]`, so pressing and releasing at its centre is a click, and the button's `onClick` handler runs. This is how you'd test a UI or take a screenshot. Run it with:
+
+```sh
+dub run --config=headless
+```
+
+## Use it in your own project
+
+The package is on [code.dlang.org](https://code.dlang.org/packages/blenderui):
+
+```sh
+dub add blenderui
+dub run --compiler=ldc2
+```
+
+DUB downloads BUI's repository at that version and builds the C kit from its sources on the first build. To use a checkout instead, add a path dependency on the repository root or on `bindings/d`:
+
+```json title="dub.json"
+{
+    "name": "my-app",
+    "targetType": "executable",
+    "dependencies": {
+        "blenderui": { "path": "../BUI" }
+    }
+}
+```
+
+<Callout type="warning" title="Handlers must not throw through C">
+The kit calls your handlers from C. The wrappers catch exceptions there instead of letting them unwind through C frames. `Context.pendingError()` returns the first one, and the context's input and render methods rethrow it at the next call. A throwing handler doesn't crash the program, but you won't see the error until then.
+</Callout>
+
+## Going further
+
+- **Write it as HTML and CSS.** `rsx!` turns markup into an `Element` tree at compile time, and `Document` cascades the styles. Try `dub run --config=rsx`, then read [HTML, CSS and RSX in D](../../d/html-css-rsx/). The CSS subset is smaller than the Rust engine's: no flex wrapping, no media queries and no animations.
+- **Use the raw C API.** `bui.kit` and `bui.gpu` declare every C function one to one, for anything the wrappers don't cover. The [C tutorial](../first-app-c/) walks through the same program in C.
+- **Run the tests.** `dub run --config=test` runs the binding's integration suite. It's a normal executable, so it works in CI.
+
+## Next steps
+
+<CardGrid>
+  <Card title="BUI for D" href="docs/d/overview/" icon="book" kicker="D">
+    Events, ownership, menus, images, canvases, trees and the raw declarations.
+  </Card>
+  <Card title="HTML, CSS and RSX" href="docs/d/html-css-rsx/" icon="layers" kicker="D">
+    Build the interface from markup and a CSS cascade, in a native window.
+  </Card>
+  <Card title="Your first app, in C" href="docs/tutorials/first-app-c/" icon="sparkles" kicker="Tutorial">
+    The same slider and button, straight on the C kit.
+  </Card>
+</CardGrid>
