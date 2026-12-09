@@ -196,8 +196,14 @@ void main() {
            the child at that index; at.x/at.y/at.w/at.h: the box to draw in;
            at.active: the current tab; at.hot: the pointer is over it;
            at.raster: the frame's target, valid only during the call */
+        at.raster.fillRect(at.x + 2, at.y + 2, at.w - 4, at.h - 4,
+                           [0.35f, 0.55f, 1.0f, 1.0f]);
     }, 16);
-    tabs.setTabClose((TabMark at) { /* the close box */ }, 16);
+    tabs.setTabClose((TabMark at) {
+        const float[4] ink = [0.8f, 0.25f, 0.25f, 1.0f];
+        at.raster.line(at.x + 3, at.y + 3, at.x + at.w - 3, at.y + at.h - 3, 1.5f, ink);
+        at.raster.line(at.x + at.w - 3, at.y + 3, at.x + 3, at.y + at.h - 3, 1.5f, ink);
+    }, 16);
 
     auto context = new Context(root);
     auto raster = new Raster(320, 120);
@@ -208,10 +214,15 @@ void main() {
 Both marks are optional and independent, and the box is `size` pixels square.
 The raw API is `BK_tabs_set_tab_icon` and `BK_tabs_set_tab_close`.
 
-A press in the close box sends `BK_EV_CLOSE` (the tab's index, its page as the
-event's reference) instead of selecting the tab. The host closes the page and
-takes the tab away - the kit keeps neither, and a strip that asks for nothing
-is exactly as it was.
+A press in the close box sends `BK_EV_CLOSE` (the tab's index, and the tab's
+page as the event's reference) instead of selecting the tab. The reference is a
+`void*`, and `null` when a tab has no child page, so check it before using it.
+The host closes the page and takes the tab away - the kit keeps neither.
+
+Without a mark callback, each tab is a label and is drawn as before. A strip
+that fits is laid out exactly as before; when its tabs outgrow the strip, the
+kit reserves two scroll arrows at the ends and scrolls the tabs between them,
+with or without mark callbacks.
 
 ## Ownership
 

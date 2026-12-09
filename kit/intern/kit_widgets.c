@@ -1090,15 +1090,33 @@ static void tab_geom_at(BKNode *n, int i, int x, TabBox *b)
   }
 }
 
+/* The strip's actual content width: every tab and the 2px gap before the next,
+ * with no gap after the last tab. Overflow and the end of the scroll use the
+ * same number, so a strip that exactly fits does not show arrows. */
+static int tabs_content_w(BKNode *n)
+{
+  int w = 0;
+  for (int k = 0; k < n->items.n; k++) {
+    w += tab_width(n, k);
+    if (k + 1 < n->items.n) {
+      w += 2;
+    }
+  }
+  return w;
+}
+
 /* A strip wider than its window grows two arrow boxes at its edges: the tabs
- * scroll between them, and neither side eats into a tab's space. */
+ * scroll between them, and neither side eats into a tab's space. An explicitly
+ * narrow strip keeps its tabs instead: two boxes that leave no window would
+ * hide every tab and reject every hit. */
 static int tabs_arrow_w(BKNode *n)
 {
-  int total = 0;
-  for (int k = 0; k < n->items.n; k++) {
-    total += tab_width(n, k) + 2;
+  if (tabs_content_w(n) <= n->w) {
+    return 0;
   }
-  return total > n->w ? tab_h(n) : 0;
+  const int h = tab_h(n);
+  /* Arrows only when a tab-height window remains between them. */
+  return n->w >= 3 * h ? h : 0;
 }
 
 /* Where tab `i` is: walk the widths before it, then its own parts. The strip
@@ -1112,23 +1130,12 @@ static void tab_geom(BKNode *n, int i, TabBox *b)
   tab_geom_at(n, i, x, b);
 }
 
-/* The whole strip's width: the tabs and the 2px gap after each. */
-static int tabs_total_w(BKNode *n)
-{
-  int w = 0;
-  for (int k = 0; k < n->items.n; k++) {
-    w += tab_width(n, k) + 2;
-  }
-  return w;
-}
-
 /* The furthest the strip can move before its last tab reaches the right edge.
- * `tabs_total_w` counts the 2px gap after every tab, and the strip has no gap
- * after its last one - counting it left two pixels of scroll that moved nothing
- * and kept the right arrow looking live at the end of the list. */
+ * The content width has no gap after the last tab, so reaching the end leaves
+ * no dead travel and the right arrow dims when there is nothing left. */
 static int tabs_max_scroll(BKNode *n)
 {
-  return BK_MAX(0, tabs_total_w(n) - 2 - (n->w - 2 * tabs_arrow_w(n)));
+  return BK_MAX(0, tabs_content_w(n) - (n->w - 2 * tabs_arrow_w(n)));
 }
 
 /* Keep the current tab inside the window: a tab opened at the far end, or one
@@ -1139,14 +1146,23 @@ static void tabs_reveal(BKNode *n)
     return;
   }
   const int arrow = tabs_arrow_w(n);
+  const int left = n->x + arrow;
+  const int right = n->x + n->w - arrow;
+  const int window = right - left;
   TabBox b;
   tab_geom(n, n->current, &b);
   int s = tabs_scroll(n);
-  if (b.x < n->x + arrow) {
-    s -= n->x + arrow - b.x;
+  if (b.w > window) {
+    /* A tab wider than the window cannot be fully revealed. Align its left
+     * edge and keep it there; alternating between the two edges would make
+     * the strip jump on every relayout without an input. */
+    s = BK_CLAMP(b.x + s - left, 0, tabs_max_scroll(n));
   }
-  else if (b.x + b.w > n->x + n->w - arrow) {
-    s += b.x + b.w - (n->x + n->w - arrow);
+  else if (b.x < left) {
+    s -= left - b.x;
+  }
+  else if (b.x + b.w > right) {
+    s += b.x + b.w - right;
   }
   tabs_scroll_set(n, BK_CLAMP(s, 0, tabs_max_scroll(n)));
 }
@@ -1191,12 +1207,14 @@ static int tabs_tab_at(BKNode *n, int x, int y)
   if (y >= n->y + tab_h(n) || x < n->x + arrow || x >= n->x + n->w - arrow) {
     return -1; /* a tab scrolled out of the window is not under the pointer */
   }
+  int left = n->x + arrow - tabs_scroll(n);
   for (int i = 0; i < n->items.n; i++) {
     TabBox b;
-    tab_geom(n, i, &b);
+    tab_geom_at(n, i, left, &b);
     if (x >= b.x && x < b.x + b.w) {
       return i;
     }
+    left += b.w + 2;
   }
   return -1;
 }
@@ -1263,6 +1281,8 @@ static int tabs_arrow_at(BKNode *n, int x, int y)
   return 0;
 }
 
+static void tabs_hot_recheck(BKNode *n, int x, int y);
+
 static int tabs_press(BKNode *n, BKEvent *e)
 {
   const int arrow = tabs_arrow_at(n, e->x, e->y);
@@ -1275,6 +1295,7 @@ static int tabs_press(BKNode *n, BKEvent *e)
       tabs_scroll_set(n, s);
       bk_invalidate(n);
     }
+    tabs_hot_recheck(n, e->x, e->y);
     return 1;
   }
   const int closing = tabs_close_at(n, e->x, e->y);
@@ -1299,6 +1320,18 @@ static int tabs_move(BKNode *n, BKEvent *e)
   return 0;
 }
 
+/* The pointer did not move, but the strip did: after a scroll the tab under it
+ * may be a different one, and the host's marks read `n->hot` on the next draw. */
+static void tabs_hot_recheck(BKNode *n, int x, int y)
+{
+  const int arrow = tabs_arrow_at(n, x, y);
+  const int hot = arrow ? arrow : tabs_tab_at(n, x, y);
+  if (hot != n->hot) {
+    n->hot = hot;
+    bk_invalidate(n);
+  }
+}
+
 static int tabs_leave(BKNode *n)
 {
   n->hot = -1;
@@ -1312,9 +1345,11 @@ static int tabs_wheel(BKNode *n, BKEvent *e)
     return 1;
   }
   /* More tabs than width: the wheel walks the strip, the way a browser's tab
-   * bar does, instead of falling through to the page below. */
+   * bar does, instead of falling through to the page below. Only over the
+   * header: a wheel over page content still belongs to the page's scroll
+   * container. */
   const int max = tabs_max_scroll(n);
-  if (max > 0) {
+  if (max > 0 && e->y < n->y + tab_h(n)) {
     /* A notch is a tab's height of travel: enough to walk a long strip, and
      * small enough to stop on the tab the pointer is aiming at. */
     const int s = BK_CLAMP(tabs_scroll(n) - e->delta * 3 * tab_h(n), 0, max);
@@ -1322,6 +1357,7 @@ static int tabs_wheel(BKNode *n, BKEvent *e)
       tabs_scroll_set(n, s);
       bk_invalidate(n);
     }
+    tabs_hot_recheck(n, e->x, e->y);
     return 1;
   }
   return 0;
@@ -1415,9 +1451,11 @@ static void tabs_draw_strip(BKNode *n)
   if (arrow) {
     bk_clip_push(n->x + arrow, n->y, BK_MAX(0, n->w - 2 * arrow), th);
   }
+  int left = n->x + arrow - tabs_scroll(n);
   for (int i = 0; i < n->items.n; i++) {
     TabBox b;
-    tab_geom(n, i, &b);
+    tab_geom_at(n, i, left, &b);
+    left += b.w + 2;
     const bool active = i == n->current;
     if (active) {
       bk_rgba(bk_theme.panel_back, c);

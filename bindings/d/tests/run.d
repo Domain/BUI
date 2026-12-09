@@ -651,7 +651,8 @@ private void testTabs() {
     // The sink lives in the owning ancestor's store, so when the collector
     // takes that ancestor it must also take the native callbacks: a surviving
     // tabs node must not draw into the released sink.
-    int staleTabIconCalls, staleTabCloseCalls;
+    staleTabIconCalls = 0;
+    staleTabCloseCalls = 0;
     auto tabSurvivor = collectedTabMarkProbe(&staleTabIconCalls, &staleTabCloseCalls);
     GC.collect();
     new Node("frame").free(); // frees what the collection queued
@@ -667,7 +668,8 @@ private void testTabs() {
     // A survivor's own store keeps its marks when the parent is freed: a raw
     // BK_node_add skips the D wrapper's handler moves, so the sinks stay on the
     // detached tabs node, and the parent's handoff must not drop them.
-    int rawTabCalls, rawTabReleased;
+    rawTabCalls = 0;
+    rawTabReleased = 0;
     auto rawParent = new Node("frame");
     auto rawTabs = new Node("tabs");
     rawTabs.add(new Node("label"));
@@ -689,7 +691,8 @@ private void testTabs() {
     // A mark inside a popup is cleared when the popup closes: its sink lives in
     // the owner's store, while the kit detaches and keeps the host-owned tabs.
     // Freeing the owner must not leave a callback into the released sink.
-    int popupTabCalls, popupTabReleased;
+    popupTabCalls = 0;
+    popupTabReleased = 0;
     auto popupRoot = new Node("frame");
     auto popupContext = new Context(popupRoot);
     popupContext.openMenu(popupRoot, [new MenuItem("One", {})]);
@@ -796,6 +799,12 @@ private TabMarkHandler captureTabMarkFlag(int* calls, int* released) {
 /// sink: in the fixed binding the sink stays attached to the owner, and in the
 /// broken one the handler's epoch drops it.
 private __gshared Node g_tabProbeHost;
+
+/// Probe counters with static lifetime: a mark's flag may be finalized after
+/// the probe returns, and a stack slot would be gone by then.
+private __gshared int staleTabIconCalls, staleTabCloseCalls;
+private __gshared int rawTabCalls, rawTabReleased;
+private __gshared int popupTabCalls, popupTabReleased;
 
 /// The probe's counters outlive the probe: the sink may be finalized after the
 /// call returns, and a stack slot would be gone by then.
