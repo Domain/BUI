@@ -58,7 +58,7 @@ typedef struct BKWCol {
 
 typedef struct BKTheme {
   BKWCol regular, tool, toggle, radio, option, textfield, num, numslider, menu, pulldown, menu_back,
-      menu_item, list_item, box, scroll, progress, tooltip, tab, pie_menu, curve;
+      menu_item, menu_item_hover, list_item, box, scroll, progress, tooltip, tab, pie_menu, curve;
   uchar region_bg[4], header_bg[4], tabs_bg[4];
   uchar panel_header[4], panel_back[4], panel_sub_back[4], panel_outline[4];
   uchar text[4], text_hi[4], emboss[4], cursor[4], selection[4];
@@ -150,7 +150,7 @@ enum {
 
 /* Apply Blender's widget_state(): theme colors adjusted for state. */
 void bk_widget_state(BKWCol *wcol, const BKWCol *theme, int state);
-void bk_widget_state_menu_item(BKWCol *wcol, const BKWCol *theme, int state);
+void bk_widget_state_menu_item(BKWCol *wcol, const BKWCol *theme, const BKWCol *hover, int state);
 void bk_widget_active_color(BKWCol *wcol);
 float bk_widget_radius(const BKWCol *wcol);
 

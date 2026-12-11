@@ -390,7 +390,7 @@ void bk_widget_state(BKWCol *wcol, const BKWCol *theme, int state)
   }
 }
 
-void bk_widget_state_menu_item(BKWCol *wcol, const BKWCol *theme, int state)
+void bk_widget_state_menu_item(BKWCol *wcol, const BKWCol *theme, const BKWCol *hover, int state)
 {
   *wcol = *theme;
   if ((state & ST_DISABLED) && (state & ST_HOVER)) {
@@ -407,11 +407,24 @@ void bk_widget_state_menu_item(BKWCol *wcol, const BKWCol *theme, int state)
     memcpy(wcol->text, wcol->text_sel, 4);
   }
   else if (state & ST_HOVER) {
-    color_blend_v3_v3(wcol->inner, wcol->text, 0.2f);
-    color_blend_v3_v3(wcol->outline, wcol->outline_sel, 0.5f);
-    memcpy(wcol->text, wcol->text_sel, 3);
-    wcol->inner[3] = 255;
-    wcol->text[3] = 255;
+    /* Blender derives a hover from the row's own ink: a fifth of the label
+     * blended into the row's background. That is a grey on every theme, which
+     * cannot say "this is the row under the pointer" the way a filled accent
+     * does; a theme that names the hover gets that fill and ink instead. */
+    if (hover && hover->inner[3]) {
+      memcpy(wcol->inner, hover->inner, 4);
+      if (hover->outline[3]) {
+        memcpy(wcol->outline, hover->outline, 4);
+      }
+      memcpy(wcol->text, hover->text[3] ? hover->text : wcol->text_sel, 4);
+    }
+    else {
+      color_blend_v3_v3(wcol->inner, wcol->text, 0.2f);
+      color_blend_v3_v3(wcol->outline, wcol->outline_sel, 0.5f);
+      memcpy(wcol->text, wcol->text_sel, 3);
+      wcol->inner[3] = 255;
+      wcol->text[3] = 255;
+    }
   }
 }
 
@@ -1934,18 +1947,25 @@ static void wd_draw(const BKWidgetDraw *w)
       if (ws & (BK_WS_SELECTED | BK_WS_PRESSED)) {
         mst |= ST_ACTIVE_DEFAULT;
       }
-      bk_widget_state_menu_item(&wc, mi, mst);
+      bk_widget_state_menu_item(&wc, mi, &bk_theme.menu_item_hover, mst);
       BKRect wr = r;
       if (mst & (ST_HOVER | ST_ACTIVE_DEFAULT)) {
         bk_widget_menu_itembut(&wc, &wr);
       }
       const int check = (int)w->value;
       if (check == 1 || check == 2) { /* menu_check_icon */
-        const int s = bk_iround(0.6f * bk_unit());
-        BKRect cr = bk_rect((int)(w->aux[0] - s * 0.5f), (int)(w->aux[1] - s * 0.5f), s, s);
-        BKWCol oc;
-        bk_widget_state(&oc, &bk_theme.option, check == 2 ? ST_SELECT : 0);
-        bk_widget_optionbut(&oc, &cr, check == 2 ? ST_SELECT : 0);
+        if (mst & ST_HOVER) { /* a filled row keeps only its tick, in the ink */
+          if (check == 2) {
+            bk_icon(bk_icons_lookup("CHECKMARK"), w->aux[0], w->aux[1], wc.text, 1.0f, 0);
+          }
+        }
+        else {
+          const int s = bk_iround(0.6f * bk_unit());
+          BKRect cr = bk_rect((int)(w->aux[0] - s * 0.5f), (int)(w->aux[1] - s * 0.5f), s, s);
+          BKWCol oc;
+          bk_widget_state(&oc, &bk_theme.option, check == 2 ? ST_SELECT : 0);
+          bk_widget_optionbut(&oc, &cr, check == 2 ? ST_SELECT : 0);
+        }
       }
       bk_clip_push(r.xmin, r.ymin, bk_rw(&r), bk_rh(&r));
       wd_text_at(w, &r, w->text, wc.text, BK_ALIGN_LEFT);

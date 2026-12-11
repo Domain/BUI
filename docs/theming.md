@@ -63,7 +63,10 @@ Anything else in a theme (gpui-kit's `highlight`, `chart.*`, ...) is ignored, so
 `tool_button`, `toolbar_button`, `toggle_button`, `radio_button`, `checkbox`, `text_field`, `number_field`,
 `slider`, `menu`, `dropdown`, `popup`, `menu_item`, `list_item`, `box`, `scrollbar`, `progress_bar`, `tooltip`,
 `tab` and `pie_menu`; each has `border`, `border.selected`, `background`, `background.selected`, `fill`,
-`text` and `text.selected`. Others name the surroundings: `region.background`, `panel.background`,
+`text` and `text.selected`. A menu row also takes `border.hover`, `background.hover` and `text.hover`: without
+them a hovered row is a fifth of its own text colour blended into its background (a grey), which is what
+Blender draws; with a `background.hover` the row fills with that colour and its label, shortcut and tick
+take `text.hover`. Others name the surroundings: `region.background`, `panel.background`,
 `caret`, `selection.background`, `node_editor.grid`, `file_browser.row_alternate` ...
 
 **Blender's own keys** are the path of the property in Blender's theme XML: `user_interface.wcol_regular.inner`
