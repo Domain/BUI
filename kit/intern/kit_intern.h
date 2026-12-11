@@ -177,9 +177,13 @@ void bk_widget_tooltip_back(const BKRect *rect);
  * with an ellipsis). */
 enum { BK_ALIGN_LEFT = 0, BK_ALIGN_CENTER = 1, BK_ALIGN_RIGHT = 2 };
 float bk_text_width(const char *s, int len, bool bold);
+float bk_text_width_fam(const char *fam, const char *s, int len, bool bold);
+const char *bk_text_family(void);
 float bk_text_baseline(const BKRect *rect);
 void bk_text(float x, float baseline, const char *s, int len, const uchar color[4], bool bold);
 void bk_text_f(float x, float baseline, const char *s, int len, const float c[4], bool bold);
+void bk_text_fam(const char *fam, float x, float baseline, const char *s, int len, const float c[4],
+                 bool bold);
 /* Draw `s` inside rect with alignment; returns drawn width. Ellipsizes. */
 float bk_text_in(const BKRect *rect, const char *s, const uchar color[4], int align, bool bold);
 /* Underline byte `index` of the text the next bk_text_in calls draw (-1: none). */

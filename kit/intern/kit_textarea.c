@@ -47,9 +47,20 @@ typedef struct TAData {
 
 #define TAR(n) ((TAData *)(n)->ext)
 
+/* Text the field draws in its own face: the caller has a byte colour and every
+ * other caller of bk_text wants the UI font. */
+static void ta_text(float x, float baseline, const char *s, int len, const uchar c[4])
+{
+  float f[4];
+  bk_rgba(c, f);
+  bk_text_fam(bk_text_family(), x, baseline, s, len, f, false);
+}
+
+/* One row of text. The number lives in the kit's draw layer because a host that
+ * draws beside a field -- a gutter, a minimap -- has to use the same one. */
 static int line_h(void)
 {
-  return bk_iround(0.8f * bk_unit());
+  return BK_text_line_height();
 }
 
 /* Browser look (Chrome's <textarea>): 1px border + 2px padding, 15px lines of
@@ -101,12 +112,12 @@ static int ta_split(BKNode *n, TAData *t, int wrap_px, bool store)
     int start = a;
     for (;;) {
       int end = b;
-      if (wrap_px > 0 && b > start && bk_text_width(t->text + start, b - start, false) > (float)wrap_px) {
+      if (wrap_px > 0 && b > start && bk_text_width_fam(bk_text_family(), t->text + start, b - start, false) > (float)wrap_px) {
         int i = start, after_space = -1;
         while (i < b) {
           int nx = i;
           BLI_str_cursor_step_utf8(t->text, t->len, &nx, STRCUR_DIR_NEXT, STRCUR_JUMP_NONE, true);
-          if (i > start && bk_text_width(t->text + start, nx - start, false) > (float)wrap_px) {
+          if (i > start && bk_text_width_fam(bk_text_family(), t->text + start, nx - start, false) > (float)wrap_px) {
             break;
           }
           if (t->text[i] == ' ') {
@@ -415,7 +426,7 @@ static int col_at(const TAData *t, int line, float px)
   while (i < b) {
     int nx = i;
     BLI_str_cursor_step_utf8(t->text, t->len, &nx, STRCUR_DIR_NEXT, STRCUR_JUMP_NONE, true);
-    const float w = bk_text_width(t->text + a, nx - a, false);
+    const float w = bk_text_width_fam(bk_text_family(), t->text + a, nx - a, false);
     if (px < (prev + w) * 0.5f) {
       return i;
     }
@@ -444,7 +455,7 @@ int BK_textarea_index_at(BKNode *n, int x, int y)
 static float caret_x(const TAData *t, int off)
 {
   const int line = line_of(t, off);
-  return bk_text_width(t->text + t->lines[line], off - t->lines[line], false);
+  return bk_text_width_fam(bk_text_family(), t->text + t->lines[line], off - t->lines[line], false);
 }
 
 void BK_textarea_pos(BKNode *n, int offset, float *r_x, float *r_y, float *r_h)
@@ -881,8 +892,8 @@ void bk_textarea_html_draw(BKNode *n)
     }
     if (sel && sa < lb + 1 && sb > la) { /* #3390ff behind white text */
       const int s0 = BK_MAX(sa, la), s1 = BK_MIN(sb, lb);
-      const float sx = x0 + bk_text_width(t->text + la, s0 - la, false);
-      float sw = bk_text_width(t->text + s0, s1 - s0, false);
+      const float sx = x0 + bk_text_width_fam(bk_text_family(), t->text + la, s0 - la, false);
+      float sw = bk_text_width_fam(bk_text_family(), t->text + s0, s1 - s0, false);
       if (sb > lb && line_hard_end(t, line)) {
         sw += bk_font_size() * 0.4f; /* the newline */
       }
@@ -890,11 +901,11 @@ void bk_textarea_html_draw(BKNode *n)
       bk_argb(0xFF3390FFu, sc);
       bk_fill_f(sx, (float)y, sw, (float)lh, sc);
       bk_clip_push((int)floorf(sx), y, (int)ceilf(sw) + 1, lh);
-      bk_text(x0, bk_text_baseline(&lr), t->text + la, lb - la, white, false);
+      ta_text(x0, bk_text_baseline(&lr), t->text + la, lb - la, white);
       bk_clip_pop();
     }
     if (focused && !sel && t->caret >= la && t->caret <= lb) {
-      const float cx = x0 + bk_text_width(t->text + la, t->caret - la, false) +
+      const float cx = x0 + bk_text_width_fam(bk_text_family(), t->text + la, t->caret - la, false) +
                        bk_ime_caret_offset(&t->ime, false);
       bk_fill(floorf(cx), (float)y, bw, (float)lh, tc);
     }
@@ -922,8 +933,8 @@ static void draw_line_spans(TAData *t, int a, int b, float x, const BKRect *line
     const Span *s = &t->spans[i];
     const int s0 = BK_MAX(s->start, a), s1 = BK_MIN(s->end, b);
     if (s->has_bg && s1 > s0) {
-      const float sx = x + bk_text_width(t->text + a, s0 - a, false);
-      bk_fill_f(sx, (float)line->ymin, bk_text_width(t->text + s0, s1 - s0, false),
+      const float sx = x + bk_text_width_fam(bk_text_family(), t->text + a, s0 - a, false);
+      bk_fill_f(sx, (float)line->ymin, bk_text_width_fam(bk_text_family(), t->text + s0, s1 - s0, false),
                 (float)bk_rh(line), s->bg);
     }
   }
@@ -945,12 +956,12 @@ static void draw_line_spans(TAData *t, int a, int b, float x, const BKRect *line
         next = BK_MIN(next, s->start);
       }
     }
-    const float sx = x + bk_text_width(t->text + a, pos - a, false);
+    const float sx = x + bk_text_width_fam(bk_text_family(), t->text + a, pos - a, false);
     if (col) {
-      bk_text_f(sx, base, t->text + pos, next - pos, col, false);
+      bk_text_fam(bk_text_family(), sx, base, t->text + pos, next - pos, col, false);
     }
     else {
-      bk_text(sx, base, t->text + pos, next - pos, def, false);
+      ta_text(sx, base, t->text + pos, next - pos, def);
     }
     pos = next;
   }
@@ -963,10 +974,10 @@ static void draw_caret_line(BKNode *n, int a, int b, float x, const BKRect *line
 {
   TAData *t = TA(n);
   const BKImeComp *c = &t->ime;
-  const float cx = x + bk_text_width(t->text + a, t->caret - a, false);
+  const float cx = x + bk_text_width_fam(bk_text_family(), t->text + a, t->caret - a, false);
   draw_line_spans(t, a, t->caret, x, line, def);
-  bk_text(cx, bk_text_baseline(line), c->text, c->len, def, false);
-  draw_line_spans(t, t->caret, b, cx + bk_text_width(c->text, c->len, false), line, def);
+  ta_text(cx, bk_text_baseline(line), c->text, c->len, def);
+  draw_line_spans(t, t->caret, b, cx + bk_text_width_fam(bk_text_family(), c->text, c->len, false), line, def);
   bk_ime_draw_underline(c, cx, (float)line->ymax, (float)bk_rw(line), def, false);
 }
 
@@ -997,8 +1008,8 @@ static void ta_draw(BKNode *n)
     const int la = t->lines[line], lb = line_end(t, line);
     if (a >= 0 && a < lb + 1 && b > la) { /* selection on this line */
       const int s0 = BK_MAX(a, la), s1 = BK_MIN(b, lb);
-      const float sx = x0 + bk_text_width(t->text + la, s0 - la, false);
-      float sw = bk_text_width(t->text + s0, s1 - s0, false);
+      const float sx = x0 + bk_text_width_fam(bk_text_family(), t->text + la, s0 - la, false);
+      float sw = bk_text_width_fam(bk_text_family(), t->text + s0, s1 - s0, false);
       if (b > lb && line_hard_end(t, line)) {
         sw += bk_font_size() * 0.4f; /* the newline */
       }
@@ -1012,7 +1023,7 @@ static void ta_draw(BKNode *n)
       draw_line_spans(t, la, lb, x0, &lr, w.text);
     }
     if (focused && t->caret >= la && t->caret <= lb) {
-      const float cx = x0 + bk_text_width(t->text + la, t->caret - la, false) +
+      const float cx = x0 + bk_text_width_fam(bk_text_family(), t->text + la, t->caret - la, false) +
                        bk_ime_caret_offset(&t->ime, false);
       bk_fill(floorf(cx), (float)y + 1, BK_MAX(1.0f, floorf(0.1f * bk_unit() + 0.5f)),
               (float)lh - 2, bk_theme.cursor);
