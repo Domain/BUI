@@ -27,6 +27,7 @@ void main() {
     testAnimation();
     testTextarea();
     testFieldFace();
+    testFieldScroll();
     testCanvas();
     testTree();
     testMenus();
@@ -252,6 +253,36 @@ private void testFieldFace() {
     context.press(scaledRect[0] + scaledRect[2] / 2, scaledRect[1] + scaledRect[3] / 2, 0);
     context.release(scaledRect[0] + scaledRect[2] / 2, scaledRect[1] + scaledRect[3] / 2, 0);
     check(caret(scaled) == plainCaret, "a click lands on the line it is drawn on");
+
+    raster.free();
+    context.free();
+    root.free();
+}
+
+/// The rows a field scrolls by are the rows it draws: the wheel, the scroll bar and
+/// BK_textarea_see all ask outside a draw, where nothing has installed the field's scale.
+private void testFieldScroll() {
+    auto field = new Node("textarea");
+    field.set("rows", 6);
+    field.set("font_scale", 2.0);
+    field.set("value", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10");
+
+    auto root = new Node("column");
+    root.add(field);
+    auto context = new Context(root);
+    auto raster = new Raster(160, 500);
+    context.render(raster, true);
+
+    const r = field.rect();
+    check(context.wheel(r[0] + 4, r[1] + 40, -10), "the wheel scrolls the field");
+
+    context.press(r[0] + 4, r[1] + 4, 0);
+    context.release(r[0] + 4, r[1] + 4, 0);
+    check(caret(field) == 8, "the top row is the fifth line after scrolling to the end");
+
+    context.press(r[0] + 4, r[1] + r[3] - 4, 0);
+    context.release(r[0] + 4, r[1] + r[3] - 4, 0);
+    check(caret(field) == 18, "the last line is in the field at the end of the scroll");
 
     raster.free();
     context.free();

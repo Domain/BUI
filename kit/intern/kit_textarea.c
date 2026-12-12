@@ -370,9 +370,21 @@ void BK_textarea_set_spans(BKNode *n, const BKTextSpan *spans, int count)
   bk_invalidate(n);
 }
 
+/* How many rows the field shows, in the face it draws in. The callers that ask -- the wheel,
+ * the scroll bar's view, BK_textarea_see -- run outside a draw, where bk_text_scale is 1: a
+ * field at font_scale 2 would answer twice its rows and its scroller would stop halfway down.
+ * Install the node's own scale for the arithmetic, absolutely (a caller may already have one
+ * on) and put back whatever it had. */
 static int visible_lines(const BKNode *n)
 {
-  return BK_MAX(1, (n->h - ta_ins(n, 0) - ta_ins(n, 2)) / ta_line_h(n));
+  const float saved = bk_text_scale;
+  bk_text_scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
+  if (BK_HTML(n)) {
+    bk_text_scale *= BK_HTML_SCALE();
+  }
+  const int vis = BK_MAX(1, (n->h - ta_ins(n, 0) - ta_ins(n, 2)) / ta_line_h(n));
+  bk_text_scale = saved;
+  return vis;
 }
 
 static void ta_view(BKNode *n, int axis, int *first, int *vis, int *total)
