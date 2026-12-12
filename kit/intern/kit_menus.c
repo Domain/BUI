@@ -728,8 +728,7 @@ static void menu_draw(BKNode *n)
       if (it->checked >= 0) {
         /* The tick in the row's ink only on a row the theme fills; everywhere
          * else the option button stays, as it was before the hover keys. */
-        const bool hot = (st & ST_HOVER) && it->enabled &&
-                         (bk_theme.menu_item_hover_set & BK_HOVER_BACKGROUND);
+        const bool hot = bk_menu_row_hover_filled(st, it->enabled);
         menu_check_icon(cx, ry + rh * 0.5f, it->checked > 0, hot ? w.text : NULL);
       }
       else if (it->icon) {

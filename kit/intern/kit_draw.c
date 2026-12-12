@@ -444,6 +444,12 @@ void bk_widget_state_menu_item(BKWCol *wcol, const BKWCol *theme, const BKWCol *
   }
 }
 
+bool bk_menu_row_hover_filled(int state, bool enabled)
+{
+  return enabled && (state & ST_HOVER) && !(state & (ST_ACTIVE_DEFAULT | ST_SELECT)) &&
+         (bk_theme.menu_item_hover_set & BK_HOVER_BACKGROUND) != 0;
+}
+
 float bk_widget_radius(const BKWCol *wcol)
 {
   return wcol->roundness * bk_unit(); /* widget_radius_from_zoom */
@@ -1970,11 +1976,11 @@ static void wd_draw(const BKWidgetDraw *w)
       }
       const int check = (int)w->value;
       if (check == 1 || check == 2) { /* menu_check_icon */
-        /* Only an enabled row the theme fills drops its option button: on the
-         * blended row Blender draws, the button is what the row always had, and
-         * a disabled row keeps the derived fill and its button too. */
-        if (enabled && (mst & ST_HOVER) &&
-            (bk_theme.menu_item_hover_set & BK_HOVER_BACKGROUND)) {
+        /* Only a row the theme actually fills drops its option button: on the
+         * blended row Blender draws, the button is what the row always had. A
+         * disabled row keeps the derived fill, and the menu's current value keeps
+         * its selected colours, so both keep their button too. */
+        if (bk_menu_row_hover_filled(mst, enabled)) {
           if (check == 2) {
             bk_icon(bk_icons_lookup("CHECKMARK"), w->aux[0], w->aux[1], wc.text, 1.0f, 0);
           }
