@@ -405,6 +405,8 @@ enum {
                          * BK_BUTTON2 / BK_BUTTON3 in the event's mods (editors) */
   CLS_DRAGS = 1 << 4,   /* a drag of its own (a slider, a field, an editor): a finger that lands
                          * on it is pressed at once; elsewhere a finger's drag scrolls (kit_touch.c) */
+  CLS_TEXT_SIZED = 1 << 5, /* the measure already answers at the node's font_scale (a text area
+                            * counts the rows its text makes), so bk_natural must not grow it again */
 };
 
 enum { DRAG_GROUP_TOGGLE = 1, DRAG_GROUP_PANEL = 2 };

@@ -567,10 +567,12 @@ void bk_natural(BKNode *n, int *r_w, int *r_h)
     if (n->cls->measure || BK_HTML(n)) {
       const float saved = bk_text_scale;
       bk_text_scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
+      bool own_scale = false; /* the measure counted the scaled text itself */
       if (!(BK_HTML(n) && bk_html_measure(n, &w, &h)) && n->cls->measure) {
         n->cls->measure(n, &w, &h);
+        own_scale = (n->cls->flags & CLS_TEXT_SIZED) != 0;
       }
-      if (bk_text_scale > 1.0f) { /* taller text needs a taller widget */
+      if (bk_text_scale > 1.0f && !own_scale) { /* taller text needs a taller widget */
         h = BK_MAX(h, (int)(h * bk_text_scale + 0.5f));
       }
       bk_text_scale = saved;

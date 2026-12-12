@@ -86,12 +86,16 @@ static int ta_ins(const BKNode *n, int side)
   return ((side & 1) ? ta_pad_x(n) : ta_pad_y(n)) + (t->grow ? bk_iround(bk_hpx(t->pad[side])) : 0);
 }
 
-/* Events measure text at the size it is drawn with. */
+/* Events measure text at the size it is drawn with: bk_draw_tree installs the node's own
+ * scale around the draw, so the hit test has to install it too, or a field at font_scale 2
+ * draws 32 px rows and answers a click in 16 px ones. A form control keeps its 13.33 px on
+ * top of that, whatever size the theme gives the UI text. */
 static float ta_font_begin(const BKNode *n)
 {
   const float saved = bk_text_scale;
+  bk_text_scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
   if (BK_HTML(n)) {
-    bk_text_scale = (n->font_scale > 0.0f ? n->font_scale : 1.0f) * BK_HTML_SCALE();
+    bk_text_scale *= BK_HTML_SCALE();
     bk_html_text_scale = bk_text_scale;
   }
   return saved;
@@ -737,12 +741,10 @@ static void ta_finish(BKNode *n, bool confirm)
 static void ta_measure(BKNode *n, int *rw, int *rh)
 {
   *rw = 12 * bk_unit();
-  /* line_h() already answers at the field's font_scale (bk_natural sets it
-   * around this call), and bk_natural multiplies the height by that scale
-   * afterwards: divide it out here, or the rows are counted twice and an
-   * eight-row field asks for sixteen rows of room. */
-  const float scale = n->font_scale > 1.0f ? n->font_scale : 1.0f;
-  *rh = (int)((float)(n->rows * line_h() + bk_pad()) / scale + 0.5f);
+  /* line_h() already answers at the field's font_scale: bk_natural installs it around this
+   * call, and the class is CLS_TEXT_SIZED so bk_natural does not grow the result again. An
+   * eight-row field asks for eight rows of room, at any scale, with an exact number. */
+  *rh = n->rows * line_h() + bk_pad();
 }
 
 static void draw_line_spans(TAData *t, int a, int b, float x, const BKRect *line,
@@ -1043,7 +1045,7 @@ static void ta_draw(BKNode *n)
 }
 
 const BKClass bk_cls_textarea = {.name = "textarea", .a11y_role = BK_ROLE_MULTILINE_TEXT_INPUT,
-                                 .flags = CLS_INTERACTIVE | CLS_DRAGS,
+                                 .flags = CLS_INTERACTIVE | CLS_DRAGS | CLS_TEXT_SIZED,
                                  .cursor = BK_CURSOR_TEXT,
                                  .init = ta_init,
                                  .free_ext = ta_free,
