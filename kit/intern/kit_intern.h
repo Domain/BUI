@@ -179,6 +179,9 @@ enum { BK_ALIGN_LEFT = 0, BK_ALIGN_CENTER = 1, BK_ALIGN_RIGHT = 2 };
 float bk_text_width(const char *s, int len, bool bold);
 float bk_text_width_fam(const char *fam, const char *s, int len, bool bold);
 const char *bk_text_family(void);
+/* Bumped by every face or size change: a cached line break is only good for the
+ * typography it was made with. */
+int bk_typography_generation(void);
 float bk_text_baseline(const BKRect *rect);
 void bk_text(float x, float baseline, const char *s, int len, const uchar color[4], bool bold);
 void bk_text_f(float x, float baseline, const char *s, int len, const float c[4], bool bold);
@@ -284,12 +287,15 @@ void bk_ime_comp_free(BKImeComp *c);
 /* Stores a composition event's text, cursor and target clause. */
 void bk_ime_comp_set(BKImeComp *c, const BKImeEvent *e);
 /* The caret's x in the text the draw code lays out, composite included: `before` is the width
- * of the field text left of the caret, `to_caret` the composite's width up to the IME caret. */
-float bk_ime_caret_offset(const BKImeComp *c, bool bold);
+ * of the field text left of the caret, `to_caret` the composite's width up to the IME caret.
+ * `fam` is the face the composition is drawn in: a text field passes bk_text_family(), every
+ * other widget NULL for the UI font, so the caret and the glyphs cannot disagree. */
+float bk_ime_caret_offset(const BKImeComp *c, bool bold, const char *fam);
 /* Blender's widget_draw_text_ime_underline: a 1px underline under the composite from `x`, a 2px
- * one under the clause being converted; `bottom` is the widget's lower edge, `clip_w` its width. */
+ * one under the clause being converted; `bottom` is the widget's lower edge, `clip_w` its width.
+ * `fam` is the face, as above. */
 void bk_ime_draw_underline(const BKImeComp *c, float x, float bottom, float clip_w,
-                           const uchar color[4], bool bold);
+                           const uchar color[4], bool bold, const char *fam);
 /* Records where the candidate window goes, in window pixels (the draw code calls it every frame,
  * like button_ime_reposition). A text field: 5px right of the caret, 1px below the field. */
 void bk_ime_set_candidate(BKImeComp *c, int x, int y);

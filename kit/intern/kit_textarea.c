@@ -35,6 +35,7 @@ typedef struct TAData {
   bool grow;     /* "grow": wraps at the width, and is sized by its lines (field-sizing: content) */
   bool nowrap;   /* "wrap" 0: the browser look's wrap="off", one visual line per line */
   int wrapped_px, wrapped_h; /* the wrap width (0: none) and node height the lines were made for */
+  int wrapped_gen;           /* the typography generation the lines were broken with */
   bool bar_drag;            /* the scrollbar's thumb is being dragged */
   float pad[4];             /* CSS padding (top, right, bottom, left, CSS px) of a growing field */
   float max_h;              /* CSS max-height in CSS px of a growing field (0: none) */
@@ -184,6 +185,7 @@ static void ta_reindex(BKNode *n)
   const int wrap = ta_wrap_px(n, n->w);
   t->wrapped_px = wrap;
   t->wrapped_h = n->h;
+  t->wrapped_gen = bk_typography_generation();
   t->nlines = ta_split(n, t, wrap, true);
   if (wrap > 0 && n->h > 0 && t->nlines > visible_lines(n)) {
     /* the scroller takes its width from the text */
@@ -196,7 +198,8 @@ static TAData *ta_sync(const BKNode *n)
 {
   TAData *t = TAR(n);
   const int wrap = ta_wrap_px(n, n->w);
-  if (wrap != t->wrapped_px || (wrap > 0 && t->wrapped_h != n->h)) {
+  if (wrap != t->wrapped_px || (wrap > 0 && t->wrapped_h != n->h) ||
+      t->wrapped_gen != bk_typography_generation()) {
     ta_reindex((BKNode *)n);
   }
   return t;
@@ -734,7 +737,12 @@ static void ta_finish(BKNode *n, bool confirm)
 static void ta_measure(BKNode *n, int *rw, int *rh)
 {
   *rw = 12 * bk_unit();
-  *rh = n->rows * line_h() + bk_pad();
+  /* line_h() already answers at the field's font_scale (bk_natural sets it
+   * around this call), and bk_natural multiplies the height by that scale
+   * afterwards: divide it out here, or the rows are counted twice and an
+   * eight-row field asks for sixteen rows of room. */
+  const float scale = n->font_scale > 1.0f ? n->font_scale : 1.0f;
+  *rh = (int)((float)(n->rows * line_h() + bk_pad()) / scale + 0.5f);
 }
 
 static void draw_line_spans(TAData *t, int a, int b, float x, const BKRect *line,
@@ -875,7 +883,7 @@ void bk_textarea_html_draw(BKNode *n)
   if (t->len == 0 && n->placeholder && n->placeholder[0] && !(focused && t->ime.len)) { /* ::placeholder, under the caret */
     static const uchar hint[4] = {0x75, 0x75, 0x75, 255};
     const BKRect first = bk_rect(n->x, n->y + py, n->w, lh);
-    bk_text(x0, bk_text_baseline(&first), n->placeholder, (int)strlen(n->placeholder), hint, false);
+    ta_text(x0, bk_text_baseline(&first), n->placeholder, (int)strlen(n->placeholder), hint);
   }
   for (int line = t->scroll; line < t->nlines; line++) {
     const int y = n->y + py + (line - t->scroll) * lh;
@@ -906,7 +914,7 @@ void bk_textarea_html_draw(BKNode *n)
     }
     if (focused && !sel && t->caret >= la && t->caret <= lb) {
       const float cx = x0 + bk_text_width_fam(bk_text_family(), t->text + la, t->caret - la, false) +
-                       bk_ime_caret_offset(&t->ime, false);
+                       bk_ime_caret_offset(&t->ime, false, bk_text_family());
       bk_fill(floorf(cx), (float)y, bw, (float)lh, tc);
     }
     if (focused && t->caret >= la && t->caret <= lb) {
@@ -978,7 +986,8 @@ static void draw_caret_line(BKNode *n, int a, int b, float x, const BKRect *line
   draw_line_spans(t, a, t->caret, x, line, def);
   ta_text(cx, bk_text_baseline(line), c->text, c->len, def);
   draw_line_spans(t, t->caret, b, cx + bk_text_width_fam(bk_text_family(), c->text, c->len, false), line, def);
-  bk_ime_draw_underline(c, cx, (float)line->ymax, (float)bk_rw(line), def, false);
+  bk_ime_draw_underline(c, cx, (float)line->ymax, (float)bk_rw(line), def, false,
+                            bk_text_family());
 }
 
 static void ta_draw(BKNode *n)
@@ -1024,7 +1033,7 @@ static void ta_draw(BKNode *n)
     }
     if (focused && t->caret >= la && t->caret <= lb) {
       const float cx = x0 + bk_text_width_fam(bk_text_family(), t->text + la, t->caret - la, false) +
-                       bk_ime_caret_offset(&t->ime, false);
+                       bk_ime_caret_offset(&t->ime, false, bk_text_family());
       bk_fill(floorf(cx), (float)y + 1, BK_MAX(1.0f, floorf(0.1f * bk_unit() + 0.5f)),
               (float)lh - 2, bk_theme.cursor);
       bk_ime_set_candidate(&t->ime, n->x, y + lh + 1); /* the caret line's lower edge */

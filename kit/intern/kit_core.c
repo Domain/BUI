@@ -3805,7 +3805,7 @@ void bk_te_draw(BKTextEdit *te, const BKRect *rect, const uchar color[4])
   /* an IME composition sits at the caret and the caret moves into it (widget_draw_text) */
   const float comp_w = ime->len ? bk_text_width(ime->text, ime->len, false) : 0.0f;
   const float text_px = bk_masked_width(te->text, te->caret, te->mask, false);
-  const float caret_px = text_px + bk_ime_caret_offset(ime, false);
+  const float caret_px = text_px + bk_ime_caret_offset(ime, false, NULL);
   if (caret_px - te->scroll > inner) {
     te->scroll = caret_px - inner;
   }
@@ -3829,7 +3829,7 @@ void bk_te_draw(BKTextEdit *te, const BKRect *rect, const uchar color[4])
     bk_text(cx, bk_text_baseline(rect), ime->text, ime->len, color, false);
     bk_text(cx + comp_w, bk_text_baseline(rect), te->text + te->caret, te->len - te->caret, color,
             false);
-    bk_ime_draw_underline(ime, cx, (float)rect->ymax, (float)bk_rw(rect), color, false);
+    bk_ime_draw_underline(ime, cx, (float)rect->ymax, (float)bk_rw(rect), color, false, NULL);
   }
   else if (te->mask[0]) {
     char buf[1024];

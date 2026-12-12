@@ -25,10 +25,20 @@ static char g_font_family[256] = ""; /* a CSS list: as long as the raster's (BUI
  * around it want the UI font. Empty means "the UI font", which is what every
  * caller that never sets it gets. */
 static char g_text_family[256] = "";
+/* Bumped whenever a face or a size changes. A wrapped text field keeps the
+ * breaks it made, and a wider face at the same width would keep them too --
+ * its last word would hang off the right edge until an edit or a resize. */
+static int g_typography_gen = 0;
+
+int bk_typography_generation(void)
+{
+  return g_typography_gen;
+}
 
 void BK_set_scale(float scale)
 {
   bk_scale_fac = BK_CLAMP(scale, 0.5f, 4.0f);
+  g_typography_gen++;
   bk_measure_reset();
 }
 float BK_scale(void)
@@ -46,6 +56,7 @@ void BK_set_font(const char *family)
   strncpy(g_font_family, family ? family : "", sizeof(g_font_family) - 1);
   g_font_family[sizeof(g_font_family) - 1] = '\0';
   measure_cache_clear(); /* the cached widths are of the old family */
+  g_typography_gen++;
   bk_measure_reset();
 }
 
@@ -57,6 +68,7 @@ void BK_set_text_font(const char *family)
   strncpy(g_text_family, family ? family : "", sizeof(g_text_family) - 1);
   g_text_family[sizeof(g_text_family) - 1] = '\0';
   measure_cache_clear();
+  g_typography_gen++;
   bk_measure_reset();
 }
 
@@ -106,6 +118,7 @@ static float g_ui_points = 11.0f; /* UI_DEFAULT_TEXT_POINTS; a theme may change 
 void BK_set_font_size(float points)
 {
   g_ui_points = BK_CLAMP(points, 6.0f, 48.0f);
+  g_typography_gen++;
   bk_measure_reset();
 }
 float BK_font_size_points(void)
@@ -1130,8 +1143,11 @@ float bk_text_width_fam(const char *fam, const char *s, int len, bool bold)
   }
   const float size = bk_font_size();
   /* The family is part of the key: two faces at one size measure differently,
-   * and the same run must not answer for both. */
-  const uint64_t h = hash_str(s, len, bold) ^ hash_str(fam, (int)strlen(fam), false);
+   * and the same run must not answer for both. Hashed in order, not XORed:
+   * family "sans" + text "mono" and the reverse would otherwise be one key. */
+  uint64_t h = hash_str(fam, (int)strlen(fam), false);
+  h = (h ^ 0xffu) * 1099511628211ull; /* a boundary byte between the two runs */
+  h = (h ^ hash_str(s, len, bold)) * 1099511628211ull;
   MeasureSlot *slot = &g_measure[h & (MEASURE_SLOTS - 1)];
   const unsigned gen = BUI_text_generation();
   if (slot->hash == h && slot->gen == gen && slot->size == size) {
