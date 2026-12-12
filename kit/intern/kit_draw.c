@@ -1970,9 +1970,11 @@ static void wd_draw(const BKWidgetDraw *w)
       }
       const int check = (int)w->value;
       if (check == 1 || check == 2) { /* menu_check_icon */
-        /* Only a row the theme fills drops its option button: on the blended
-         * row Blender draws, the button is what the row always had. */
-        if ((mst & ST_HOVER) && (bk_theme.menu_item_hover_set & BK_HOVER_BACKGROUND)) {
+        /* Only an enabled row the theme fills drops its option button: on the
+         * blended row Blender draws, the button is what the row always had, and
+         * a disabled row keeps the derived fill and its button too. */
+        if (enabled && (mst & ST_HOVER) &&
+            (bk_theme.menu_item_hover_set & BK_HOVER_BACKGROUND)) {
           if (check == 2) {
             bk_icon(bk_icons_lookup("CHECKMARK"), w->aux[0], w->aux[1], wc.text, 1.0f, 0);
           }

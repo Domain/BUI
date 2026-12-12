@@ -70,8 +70,9 @@ own text colour blended into its background, which is a grey. A theme that names
 exactly the row Blender draws. A colour named as fully transparent stays transparent: the theme file says
 which keys it sets, not their alpha.
 
-Two consequences: a row the theme *fills* drops the option button behind a checked item (its own background
-would be a white square in the middle of the accent) and keeps only the tick, in the row's ink; and a row that
+Two consequences: an *enabled* row the theme *fills* drops the option button behind a checked item (its own
+background would be a white square in the middle of the accent) and keeps only the tick, in the row's ink — a
+disabled row is drawn with the derived fill, so it keeps its button; and a row that
 is the menu's current value keeps its selected colour under the pointer, so the three hover keys do not apply
 to it. Others name the surroundings: `region.background`, `panel.background`,
 `caret`, `selection.background`, `node_editor.grid`, `file_browser.row_alternate` ...
