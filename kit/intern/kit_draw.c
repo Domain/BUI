@@ -402,6 +402,9 @@ void bk_widget_state_menu_item(BKWCol *wcol, const BKWCol *theme, const BKWCol *
     wcol->text[3] = 128;
   }
   else if (state & (ST_ACTIVE_DEFAULT | ST_SELECT)) {
+    /* The selected style wins over the hover one: a row that already says "this
+     * is the current value" keeps saying it under the pointer, so the three
+     * optional hover colours do not apply to it (docs/theme-keys.md). */
     memcpy(wcol->inner, wcol->inner_sel, 4);
     memcpy(wcol->outline, wcol->outline_sel, 4);
     memcpy(wcol->text, wcol->text_sel, 4);
@@ -410,19 +413,32 @@ void bk_widget_state_menu_item(BKWCol *wcol, const BKWCol *theme, const BKWCol *
     /* Blender derives a hover from the row's own ink: a fifth of the label
      * blended into the row's background. That is a grey on every theme, which
      * cannot say "this is the row under the pointer" the way a filled accent
-     * does; a theme that names the hover gets that fill and ink instead. */
-    if (hover && hover->inner[3]) {
+     * does; a theme that names the hover gets that fill and ink instead.
+     *
+     * Each of the three keys stands on its own: a theme may name the fill, the
+     * outline, the ink, or any one of them, and the parts it leaves unnamed keep
+     * the derivation. "Named" comes from the theme loader, not the alpha: a fill
+     * may be transparent on purpose. */
+    const uchar named = hover ? bk_theme.menu_item_hover_set : 0;
+    if (named & BK_HOVER_BACKGROUND) {
       memcpy(wcol->inner, hover->inner, 4);
-      if (hover->outline[3]) {
-        memcpy(wcol->outline, hover->outline, 4);
-      }
-      memcpy(wcol->text, hover->text[3] ? hover->text : wcol->text_sel, 4);
     }
     else {
       color_blend_v3_v3(wcol->inner, wcol->text, 0.2f);
-      color_blend_v3_v3(wcol->outline, wcol->outline_sel, 0.5f);
-      memcpy(wcol->text, wcol->text_sel, 3);
       wcol->inner[3] = 255;
+    }
+    if (named & BK_HOVER_BORDER) {
+      memcpy(wcol->outline, hover->outline, 4);
+    }
+    else if (!(named & BK_HOVER_BACKGROUND)) {
+      color_blend_v3_v3(wcol->outline, wcol->outline_sel, 0.5f); /* the derivation */
+    }
+    /* else: a painted row keeps the theme's own outline */
+    if (named & BK_HOVER_TEXT) {
+      memcpy(wcol->text, hover->text, 4);
+    }
+    else {
+      memcpy(wcol->text, wcol->text_sel, 3);
       wcol->text[3] = 255;
     }
   }
@@ -1954,7 +1970,9 @@ static void wd_draw(const BKWidgetDraw *w)
       }
       const int check = (int)w->value;
       if (check == 1 || check == 2) { /* menu_check_icon */
-        if (mst & ST_HOVER) { /* a filled row keeps only its tick, in the ink */
+        /* Only a row the theme fills drops its option button: on the blended
+         * row Blender draws, the button is what the row always had. */
+        if ((mst & ST_HOVER) && (bk_theme.menu_item_hover_set & BK_HOVER_BACKGROUND)) {
           if (check == 2) {
             bk_icon(bk_icons_lookup("CHECKMARK"), w->aux[0], w->aux[1], wc.text, 1.0f, 0);
           }
