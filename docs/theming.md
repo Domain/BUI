@@ -67,8 +67,9 @@ Anything else in a theme (gpui-kit's `highlight`, `chart.*`, ...) is ignored, so
 standing on its own: name the fill and the row fills with it; name the ink and the label, shortcut and tick
 take it; name any one of them and the parts left unnamed keep what Blender derives — a fifth of the row's
 own text colour blended into its background, which is a grey. A theme that names none of the three gets
-exactly the row Blender draws. A colour named as fully transparent stays transparent: the theme file says
-which keys it sets, not their alpha.
+exactly the row Blender draws. A row that named the fill but not `text.hover` takes `text.selected` for its
+ink as written, alpha and all — it is the derived grey that forces the label opaque. A colour named as fully
+transparent stays transparent: the theme file says which keys it sets, not their alpha.
 
 Two consequences: a row the theme *fills* drops the option button behind a checked item (its own background
 would be a white square in the middle of the accent) and keeps only the tick, in the row's ink; and a row that

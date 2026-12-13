@@ -437,6 +437,12 @@ void bk_widget_state_menu_item(BKWCol *wcol, const BKWCol *theme, const BKWCol *
     if (named & BK_HOVER_TEXT) {
       memcpy(wcol->text, hover->text, 4);
     }
+    else if (named & BK_HOVER_BACKGROUND) {
+      /* a painted row is the theme's: its ink is the selected colour as the theme
+       * wrote it, alpha included. The opaque label belongs to the derived grey
+       * below, which Blender forces so its blend can never read as anything else. */
+      memcpy(wcol->text, wcol->text_sel, 4);
+    }
     else {
       memcpy(wcol->text, wcol->text_sel, 3);
       wcol->text[3] = 255;
