@@ -533,6 +533,20 @@ private void testMenus() {
     tallContext.render(tallRaster, true);
     check(tallContext.menuRowRect(tallMenu, 0)[1] == before[1],
           "a sideways scroll leaves the menu where it is");
+    // One notch walks one row by default (Blender's UI_UNIT_Y); the host can
+    // change how many rows a notch moves.
+    const row0 = tallContext.menuRowRect(tallMenu, 0);
+    tallContext.wheel(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] / 2), -1, 0);
+    tallContext.render(tallRaster, true);
+    check(tallContext.menuRowRect(tallMenu, 0)[1] == row0[1] - row0[3],
+          "one wheel notch scrolls a menu by one row");
+    BK_set_menu_wheel_rows(3);
+    check(BK_menu_wheel_rows() == 3, "the menu wheel step is readable");
+    tallContext.wheel(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] / 2), 1, 0);
+    tallContext.render(tallRaster, true);
+    check(tallContext.menuRowRect(tallMenu, 0)[1] == row0[1],
+          "the wheel step option sets how many rows a notch walks");
+    BK_set_menu_wheel_rows(1);
     tallContext.press(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + 20), 0);
     tallContext.motion(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + box[3] - 8), 0);
     tallContext.release(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + box[3] - 8), 0);
@@ -551,7 +565,7 @@ private void testMenus() {
     const int afterTrack = tallContext.menuRowRect(tallMenu, 0)[1];
     check(afterTrack > after[1], "clicking above the thumb scrolls back");
     check(tallContext.popupCount() == 1, "a scrollbar track click does not pick a row");
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 10; i++) {
         tallContext.wheel(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] / 2), -1, 0);
     }
     tallContext.render(tallRaster, true);
@@ -582,7 +596,9 @@ private void testMenus() {
     subContext.openMenu(subRoot, subs, null, 10, 10);
     subContext.render(subRaster, true);
     auto parentMenu = subContext.popup(0);
-    subContext.wheel(120, 60, -1, 0);
+    for (int i = 0; i < 3; i++) {
+        subContext.wheel(120, 60, -1, 0); // three notches: row 5 into the 86px window
+    }
     subContext.render(subRaster, true);
     const row5 = subContext.menuRowRect(parentMenu, 5);
     subContext.press(row5[0] + row5[2] / 2, row5[1] + row5[3] / 2, 0);

@@ -861,6 +861,18 @@ static int menu_release(BKNode *n, BKEvent *e)
   return 1;
 }
 
+static int g_menu_wheel_rows = 1; /* BK_set_menu_wheel_rows: one row (UI_UNIT_Y) per notch */
+
+void BK_set_menu_wheel_rows(int rows)
+{
+  g_menu_wheel_rows = rows < 1 ? 1 : rows;
+}
+
+int BK_menu_wheel_rows(void)
+{
+  return g_menu_wheel_rows;
+}
+
 static int menu_wheel(BKNode *n, BKEvent *e)
 {
   if (menu_max_scroll(n) <= 0) {
@@ -870,9 +882,12 @@ static int menu_wheel(BKNode *n, BKEvent *e)
   if (e->wheel_x != 0.0f) {
     return 0; /* sideways motion: the menu only scrolls vertically */
   }
+  /* A notch walks whole rows: one (UI_UNIT_Y) by default, as Blender's
+   * scrolling does. A precise wheel or touchpad distance is already in pixels
+   * and moves exactly as far as it says. */
   const float step = e->wheel_y != 0.0f
     ? e->wheel_y
-    : e->delta * 3.0f * menu_row_h(n);
+    : e->delta * (float)g_menu_wheel_rows * menu_row_h(n);
   m->wheel_frac += step;
   const int whole = (int) m->wheel_frac;
   if (whole != 0) {
