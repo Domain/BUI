@@ -546,6 +546,17 @@ private void testMenus() {
     tallContext.render(tallRaster, true);
     check(tallContext.menuRowRect(tallMenu, 0)[1] == row0[1],
           "the wheel step option sets how many rows a notch walks");
+    BK_set_menu_wheel_rows(int.max);
+    check(BK_menu_wheel_rows() == int.max, "the wheel step keeps the value it was given");
+    tallContext.wheel(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] / 2), -1, 0);
+    tallContext.render(tallRaster, true);
+    const bottomRow = tallContext.menuRowRect(tallMenu, 9);
+    check(bottomRow[1] + bottomRow[3] <= box[1] + box[3] && bottomRow[1] >= box[1],
+          "an extreme wheel step stops at the bottom row");
+    tallContext.wheel(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] / 2), 1, 0);
+    tallContext.render(tallRaster, true);
+    check(tallContext.menuRowRect(tallMenu, 0)[1] == row0[1],
+          "an extreme wheel step back returns to the top");
     BK_set_menu_wheel_rows(1);
     tallContext.press(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + 20), 0);
     tallContext.motion(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + box[3] - 8), 0);

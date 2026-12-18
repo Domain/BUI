@@ -875,7 +875,8 @@ int BK_menu_wheel_rows(void)
 
 static int menu_wheel(BKNode *n, BKEvent *e)
 {
-  if (menu_max_scroll(n) <= 0) {
+  const int max = menu_max_scroll(n);
+  if (max <= 0) {
     return 0;
   }
   MenuData *m = MENU(n);
@@ -885,9 +886,20 @@ static int menu_wheel(BKNode *n, BKEvent *e)
   /* A notch walks whole rows: one (UI_UNIT_Y) by default, as Blender's
    * scrolling does. A precise wheel or touchpad distance is already in pixels
    * and moves exactly as far as it says. */
-  const float step = e->wheel_y != 0.0f
+  float step = e->wheel_y != 0.0f
     ? e->wheel_y
     : e->delta * (float)g_menu_wheel_rows * menu_row_h(n);
+  /* Moving further than the strip can scroll does not show more of it: clamp
+   * the step before it joins the accumulator, so an extreme value (a huge
+   * BK_set_menu_wheel_rows, a huge pixel delta) cannot overflow the int cast
+   * below. Small fractional distances still accumulate as before. */
+  const float limit = (float) max + (float) menu_row_h(n);
+  if (step > limit) {
+    step = limit;
+  }
+  else if (step < -limit) {
+    step = -limit;
+  }
   m->wheel_frac += step;
   const int whole = (int) m->wheel_frac;
   if (whole != 0) {
