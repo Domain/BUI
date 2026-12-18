@@ -456,6 +456,29 @@ bool bk_menu_row_hover_filled(int state, bool enabled)
          (bk_theme.menu_item_hover_set & BK_HOVER_BACKGROUND) != 0;
 }
 
+/* A menu row's check mark, the one place it is drawn: the live menu
+ * (kit_menus.c) and the immediate-mode menu item both call this.
+ *
+ * `ink` is the row's text colour when the theme painted the row's background
+ * (bk_menu_row_hover_filled): then the option button's own box would be a
+ * white square in the middle of the fill, and a checked row keeps only the
+ * tick in the row's ink. Everywhere else - no fill named, a disabled row, the
+ * menu's current value - the option button stays, as it always was. */
+void bk_menu_check_icon(float cx, float cy, bool on, const uchar *ink)
+{
+  if (ink) {
+    if (on) {
+      bk_icon(bk_icons_lookup("CHECKMARK"), cx, cy, ink, 1.0f, 0);
+    }
+    return;
+  }
+  const int s = bk_iround(0.6f * bk_unit());
+  BKRect r = bk_rect((int)(cx - s * 0.5f), (int)(cy - s * 0.5f), s, s);
+  BKWCol w;
+  bk_widget_state(&w, &bk_theme.option, on ? ST_SELECT : 0);
+  bk_widget_optionbut(&w, &r, on ? ST_SELECT : 0);
+}
+
 float bk_widget_radius(const BKWCol *wcol)
 {
   return wcol->roundness * bk_unit(); /* widget_radius_from_zoom */
@@ -1986,18 +2009,8 @@ static void wd_draw(const BKWidgetDraw *w)
          * blended row Blender draws, the button is what the row always had. A
          * disabled row keeps the derived fill, and the menu's current value keeps
          * its selected colours, so both keep their button too. */
-        if (bk_menu_row_hover_filled(mst, enabled)) {
-          if (check == 2) {
-            bk_icon(bk_icons_lookup("CHECKMARK"), w->aux[0], w->aux[1], wc.text, 1.0f, 0);
-          }
-        }
-        else {
-          const int s = bk_iround(0.6f * bk_unit());
-          BKRect cr = bk_rect((int)(w->aux[0] - s * 0.5f), (int)(w->aux[1] - s * 0.5f), s, s);
-          BKWCol oc;
-          bk_widget_state(&oc, &bk_theme.option, check == 2 ? ST_SELECT : 0);
-          bk_widget_optionbut(&oc, &cr, check == 2 ? ST_SELECT : 0);
-        }
+        const bool filled = bk_menu_row_hover_filled(mst, enabled);
+        bk_menu_check_icon(w->aux[0], w->aux[1], check == 2, filled ? wc.text : NULL);
       }
       bk_clip_push(r.xmin, r.ymin, bk_rw(&r), bk_rh(&r));
       wd_text_at(w, &r, w->text, wc.text, BK_ALIGN_LEFT);
