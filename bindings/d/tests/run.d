@@ -787,6 +787,35 @@ private void testTabs() {
     check(firstX >= box[0] && firstX < box[0] + 40,
           "the first tab returns to the left edge");
     check(lastX + 16 > box[0] + box[2], "the last tab is off the right edge");
+
+    // A relayout that scrolls the strip under a stationary pointer must
+    // recompute the hot tab: reveal moves the tabs, and the stored index would
+    // highlight whichever tab landed under it on the next draw.
+    int hotAt = -1;
+    float hotTabX = 0;
+    narrow.setTabIcon((TabMark at) {
+        if (at.index == 7) {
+            hotTabX = at.x;
+        }
+        if (at.hot) {
+            hotAt = at.index;
+        }
+    }, 16);
+    narrow.set("current", 7);
+    narrowContext.render(narrowRaster, true);
+    const float probeX = hotTabX + 8, probeY = box[1] + 8;
+    hotAt = -1;
+    narrowContext.motion(cast(int) probeX, cast(int) probeY, 0);
+    narrowContext.render(narrowRaster, true);
+    check(hotAt == 7, "the last tab is hot under the pointer");
+    narrow.set("current", 0);
+    narrowContext.render(narrowRaster, true);
+    const int hotAfterRelayout = hotAt;
+    hotAt = -1;
+    narrowContext.motion(cast(int) probeX, cast(int) probeY, 0);
+    narrowContext.render(narrowRaster, true);
+    check(hotAfterRelayout == hotAt && hotAfterRelayout != 7,
+          "a relayout that scrolls the strip recomputes the hot tab under the pointer");
     narrowRaster.free();
     narrowContext.free();
     narrowRoot.free();

@@ -953,9 +953,12 @@ typedef struct TabMarks {
    * it is kept until the labels, the UI scale or the node's font scale change
    * -- see tabs_sync_labels. */
   int *label_w;
-  int label_n;       /* entries in label_w, and the tab count they are for */
-  int label_epoch;   /* bk_epoch() the widths were measured in */
-  float label_scale; /* the node's font scale they were measured at */
+  int label_n;        /* entries in label_w, and the tab count they are for */
+  int label_epoch;    /* bk_epoch() the widths were measured in */
+  unsigned label_gen; /* BUI_text_generation() the widths were measured in: a
+                       * font added at run time flushes the engine without
+                       * moving the epoch, and a new face can be wider */
+  float label_scale;  /* the node's font scale they were measured at */
 } TabMarks;
 
 #define TABS_MARKS(n) ((TabMarks *)(n)->ext)
@@ -991,10 +994,10 @@ static void tabs_free(BKNode *n)
 
 /* Measure each label once, in whole pixels rounded up (bk_text_in measures a
  * tab's label the same way), and keep the widths until the labels, the UI
- * scale/face (the measure epoch) or the node's own font scale change. Every
- * later layout, hit test and draw reads the array instead of measuring the
- * text again: a strip of n tabs costs n measurements per change, not n per
- * call and n^2 in the passes that walk the strip. */
+ * scale/face (the measure epoch), the font engine or the node's own font
+ * scale change. Every later layout, hit test and draw reads the array instead
+ * of measuring the text again: a strip of n tabs costs n measurements per
+ * change, not n per call and n^2 in the passes that walk the strip. */
 static void tabs_sync_labels(BKNode *n)
 {
   TabMarks *m = tabs_marks(n, true);
@@ -1003,7 +1006,9 @@ static void tabs_sync_labels(BKNode *n)
   }
   const float scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
   const int epoch = bk_epoch();
-  if (m->label_epoch == epoch && m->label_scale == scale && m->label_n == n->items.n) {
+  if (m->label_epoch == epoch && m->label_gen == BUI_text_generation() &&
+      m->label_scale == scale && m->label_n == n->items.n)
+  {
     return;
   }
   if (m->label_n != n->items.n) {
@@ -1012,6 +1017,7 @@ static void tabs_sync_labels(BKNode *n)
     if (n->items.n > 0 && !m->label_w) {
       m->label_n = 0;
       m->label_epoch = 0;
+      m->label_gen = 0;
       return;
     }
     m->label_n = n->items.n;
@@ -1023,6 +1029,7 @@ static void tabs_sync_labels(BKNode *n)
   }
   bk_text_scale = saved;
   m->label_epoch = epoch;
+  m->label_gen = BUI_text_generation(); /* measuring itself may have flushed the runs */
   m->label_scale = scale;
 }
 
@@ -1264,12 +1271,24 @@ static void tabs_measure(BKNode *n, int *rw, int *rh)
   *rh = tab_h(n) + ph;
 }
 
+static void tabs_hot_recheck(BKNode *n, int x, int y);
+
 static void tabs_arrange(BKNode *n)
 {
   const int th = tab_h(n);
   /* A resize, or a tab closing under a scrolled strip, can leave the current
    * page outside the window; arrange is where every relayout passes through. */
   tabs_reveal(n);
+  /* Reveal can scroll the strip under a stationary pointer, and a label that
+   * grew moves the tabs themselves: the stored hot index would highlight
+   * whatever lands under it on the next draw. Ask the pointer again, but only
+   * when it was on the strip (an overlay above us must not light a tab). */
+  if (n->hot != -1) {
+    BKContext *ctx = BK_node_context(n);
+    if (ctx) {
+      tabs_hot_recheck(n, ctx->pointer_x, ctx->pointer_y);
+    }
+  }
   for (int i = 0; i < n->nkids; i++) {
     BKNode *c = n->kids[i];
     if (i == n->current) {
@@ -1361,8 +1380,6 @@ static int tabs_arrow_at(BKNode *n, int x, int y)
   }
   return 0;
 }
-
-static void tabs_hot_recheck(BKNode *n, int x, int y);
 
 static int tabs_press(BKNode *n, BKEvent *e)
 {
@@ -1606,12 +1623,18 @@ static void tabs_draw_tree(BKNode *n)
     return;
   }
   const int th = tab_h(n);
+  /* The labels are measured at the node's own font scale (tabs_sync_labels),
+   * so draw them at that scale too: a draw_tree class is called before
+   * draw_tree_in installs one. The children below install their own. */
+  const float saved_scale = bk_text_scale;
+  bk_text_scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
   /* The header can be taller than the node the layout gave it (a large mark):
    * clip it to the node, so it does not paint over the page below. */
   bk_clip_push(n->x, n->y, n->w, BK_MIN(th, n->h));
   tabs_draw_strip(n);
   bk_clip_pop();
   tabs_draw_panel(n);
+  bk_text_scale = saved_scale;
   bk_clip_push(n->x, n->y + th, n->w, BK_MAX(0, n->h - th));
   for (int i = 0; i < n->nkids; i++) {
     bk_draw_tree(n->kids[i]);
