@@ -623,6 +623,30 @@ private void testTabs() {
     context.press(cast(int) (tabBoxAlone[0] + 8), cast(int) (closeBoxY + 40), 0);
     check(closed == -1, "a press below the close box does not close");
 
+    // The labels' widths are cached once per change: replacing the labels of a
+    // strip (same tab count) re-measures them, so the tabs widen and a press
+    // where the second tab used to start selects the first.
+    float secondX;
+    strip.setTabIcon(null);
+    strip.setTabClose((TabMark at) {
+        if (at.index == 1) {
+            secondX = at.x;
+        }
+    }, 16);
+    context.render(raster, true);
+    const float narrowLabel = secondX;
+    strip.setStrs("items", ["a much longer first name", "beta"]);
+    context.render(raster, true);
+    check(secondX > narrowLabel + 20, "replacing the labels re-measures the tabs");
+    closed = -1;
+    selected = -1;
+    context.press(cast(int) (narrowLabel + 10), cast(int) (strip.rect()[1] + 8), 0);
+    context.release(cast(int) (narrowLabel + 10), cast(int) (strip.rect()[1] + 8), 0);
+    check(closed == -1, "the old second-tab start is not a close box of the wider first tab");
+    check(selected == 0, "a press where the second tab used to start selects the widened first tab");
+    strip.setStrs("items", ["alpha", "beta"]);
+    context.render(raster, true);
+
     // The mark's sink belongs to the node, not to a handler's lifetime: a
     // handler registered under a different epoch replaces the entry's
     // handlers, and it must not drop the sink - or the kit would call into a

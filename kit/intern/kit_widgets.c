@@ -947,6 +947,15 @@ typedef struct TabMarks {
   /* How far the strip is scrolled: a window with more tabs than width shows
    * the ones around the current page, and the wheel moves the rest into view. */
   int scroll;
+  /* The labels' own widths, in whole pixels rounded up (bk_text_in measures the
+   * same way). Measuring the text is the only expensive part of a tab's width
+   * and layout, hit tests, drawing and the strip's content width all read it;
+   * it is kept until the labels, the UI scale or the node's font scale change
+   * -- see tabs_sync_labels. */
+  int *label_w;
+  int label_n;       /* entries in label_w, and the tab count they are for */
+  int label_epoch;   /* bk_epoch() the widths were measured in */
+  float label_scale; /* the node's font scale they were measured at */
 } TabMarks;
 
 #define TABS_MARKS(n) ((TabMarks *)(n)->ext)
@@ -972,8 +981,58 @@ static int tab_h(BKNode *n)
 
 static void tabs_free(BKNode *n)
 {
+  TabMarks *m = TABS_MARKS(n);
+  if (m) {
+    free(m->label_w);
+  }
   free(n->ext);
   n->ext = NULL;
+}
+
+/* Measure each label once, in whole pixels rounded up (bk_text_in measures a
+ * tab's label the same way), and keep the widths until the labels, the UI
+ * scale/face (the measure epoch) or the node's own font scale change. Every
+ * later layout, hit test and draw reads the array instead of measuring the
+ * text again: a strip of n tabs costs n measurements per change, not n per
+ * call and n^2 in the passes that walk the strip. */
+static void tabs_sync_labels(BKNode *n)
+{
+  TabMarks *m = tabs_marks(n, true);
+  if (!m) {
+    return;
+  }
+  const float scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
+  const int epoch = bk_epoch();
+  if (m->label_epoch == epoch && m->label_scale == scale && m->label_n == n->items.n) {
+    return;
+  }
+  if (m->label_n != n->items.n) {
+    free(m->label_w);
+    m->label_w = n->items.n > 0 ? (int *)malloc(sizeof(int) * (size_t)n->items.n) : NULL;
+    if (n->items.n > 0 && !m->label_w) {
+      m->label_n = 0;
+      m->label_epoch = 0;
+      return;
+    }
+    m->label_n = n->items.n;
+  }
+  const float saved = bk_text_scale;
+  bk_text_scale = scale; /* the face a draw and a measure install for this node */
+  for (int k = 0; k < n->items.n; k++) {
+    m->label_w[k] = (int)ceilf(bk_text_width(n->items.v[k], -1, false));
+  }
+  bk_text_scale = saved;
+  m->label_epoch = epoch;
+  m->label_scale = scale;
+}
+
+/* The labels were replaced (set_strs "items"): the next reader measures them. */
+void bk_tabs_items_changed(BKNode *n)
+{
+  TabMarks *m = TABS_MARKS(n);
+  if (m) {
+    m->label_epoch = 0;
+  }
 }
 
 /* The strip's scroll offset lives with the marks, but a host that never asked
@@ -1041,12 +1100,29 @@ typedef struct TabBox {
   bool has_close;
 } TabBox;
 
+/* One label's width in whole pixels rounded up (the cached figure, or a direct
+ * measure if the cache could not hold the strip). */
+static int tab_label_w(BKNode *n, int k)
+{
+  tabs_sync_labels(n);
+  const TabMarks *m = TABS_MARKS(n);
+  if (m && k >= 0 && k < m->label_n) {
+    return m->label_w[k];
+  }
+  const char *s = (k >= 0 && k < n->items.n) ? n->items.v[k] : NULL;
+  const float saved = bk_text_scale;
+  bk_text_scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
+  const int w = (int)ceilf(bk_text_width(s, -1, false));
+  bk_text_scale = saved;
+  return w;
+}
+
 static int tab_width(BKNode *n, int k)
 {
-  const TabMarks *m = TABS_MARKS(n);
   /* bk_text_in measures the label in whole pixels; reserve the same number,
    * rounding up, or a fractional width would truncate a label that fits. */
-  const int text = (int)ceilf(bk_text_width(n->items.v[k], -1, false));
+  const int text = tab_label_w(n, k);
+  const TabMarks *m = TABS_MARKS(n); /* after the sync: it may have created the record */
   if (!tabs_marked(n)) {
     return text + 2 * u();
   }
@@ -1063,13 +1139,12 @@ static int tab_width(BKNode *n, int k)
 /* Where tab `i`'s three parts start when the tab begins at `x`. */
 static void tab_geom_at(BKNode *n, int i, int x, TabBox *b)
 {
-  const TabMarks *m = TABS_MARKS(n);
   b->x = x;
   b->w = (i >= 0 && i < n->items.n) ? tab_width(n, i) : 0;
   b->has_icon = b->has_close = false;
   b->icon_x = b->close_x = 0;
-  b->label_w = (i >= 0 && i < n->items.n)
-                   ? (int)ceilf(bk_text_width(n->items.v[i], -1, false)) : 0;
+  b->label_w = (i >= 0 && i < n->items.n) ? tab_label_w(n, i) : 0;
+  const TabMarks *m = TABS_MARKS(n); /* after the sync: it may have created the record */
   int tx = b->x + tab_pad_l();
   if (tabs_marked(n)) {
     if (m->icon) {

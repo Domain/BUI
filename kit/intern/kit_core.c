@@ -158,6 +158,11 @@ void bk_measure_reset(void)
   g_epoch++;
 }
 
+int bk_epoch(void)
+{
+  return g_epoch;
+}
+
 void bk_stale(BKNode *n)
 {
   for (; n; n = n->parent) {
@@ -1653,6 +1658,9 @@ static int set_strs(BKNode *n, const char *key, const char *const *v, int count)
     bk_strs_set(&n->items, v, count);
     if (n->value >= count) {
       n->value = count > 0 ? count - 1 : 0;
+    }
+    if (n->cls == &bk_cls_tabs) {
+      bk_tabs_items_changed(n); /* same count, new labels: the cached widths are stale */
     }
     bk_relayout(n);
     bk_invalidate(n);
