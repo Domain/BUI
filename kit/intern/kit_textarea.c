@@ -556,6 +556,11 @@ void BK_textarea_set_tab_size(BKNode *n, int size)
   }
   t->tab_size = next;
   ta_reindex(n);
+  {
+    const float saved = ta_font_begin(n);
+    t->want_x = caret_x(t, t->caret); /* keep vertical navigation on the same visual column */
+    bk_text_scale = saved;
+  }
   bk_relayout(n); /* natural height of a growing HTML field depends on the tab width too */
   bk_invalidate(n);
 }

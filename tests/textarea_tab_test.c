@@ -88,6 +88,17 @@ int main(void)
   BK_node_natural(grow, nat8);
   CHECK(nat8[1] > nat1[1]);
 
+  /* Vertical navigation remembers the caret column in the new tab width. */
+  BK_set_str(area, "value", "\tX\n\tY");
+  BK_textarea_set_tab_size(area, 2);
+  BK_textarea_set_caret(area, 0);
+  BK_focus_node(ctx, area);
+  BK_key(ctx, "", "Right", 0);
+  CHECK(BK_textarea_caret(area) == 1);
+  BK_textarea_set_tab_size(area, 8);
+  BK_key(ctx, "", "Down", 0);
+  CHECK(BK_textarea_caret(area) >= 4); /* after the second line's tab, not inside it */
+
   BK_context_free(ctx);
   BUI_raster_free(raster);
   BK_node_free(root);
