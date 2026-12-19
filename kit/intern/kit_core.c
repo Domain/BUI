@@ -4149,11 +4149,13 @@ void bk_undo_record(BKNode *n, int kind)
       return; /* popup internals (picker sliders): the owner records */
     }
   }
-  if (ctx->undo_pos > 0) {
+  if (ctx->undo_pos > 0 && ctx->undo_pos == ctx->nundo) { /* no redo branch to invalidate */
     const BKUndo *top = &ctx->undo[ctx->undo_pos - 1];
-    const int span = kind == 1 ? 24 : 0; /* a typing burst is one step */
-    if (top->node == n && ctx->interaction - top->interaction <= span) {
-      return; /* same interaction: keep the first "before" */
+    const bool same_interaction = top->node == n && top->interaction == ctx->interaction;
+    const bool typing_burst = kind == 1 && top->kind == 1 && top->node == n &&
+                              ctx->interaction - top->interaction <= 24;
+    if (same_interaction || typing_burst) {
+      return; /* same interaction or typing burst: keep the first "before" */
     }
   }
   for (int i = ctx->undo_pos; i < ctx->nundo; i++) {
@@ -4207,7 +4209,7 @@ static void undo_apply(BKContext *ctx, BKUndo *u, int slot)
   }
   else if (u->kind == 1 || u->kind == 3) {
     if (n->cls == &bk_cls_textarea) {
-      bk_textarea_set_text(n, u->t[slot]);
+      BK_set_str(n, "value", u->t[slot] ? u->t[slot] : ""); /* stale + relayout for growing fields */
       bk_emit(n, BK_EV_CHANGE, NULL, 0, 0);
     }
     else {
