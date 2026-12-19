@@ -27,6 +27,13 @@ int main(void)
   BK_set_str(area, "value", "\tab");
   BK_node_add(root, area, -1);
 
+  BKNode *grow = BK_node_new("textarea");
+  BK_set_num(grow, "html", 1);
+  BK_set_num(grow, "grow", 1);
+  BK_set_num(grow, "rows", 1);
+  BK_set_str(grow, "value", "\t\t");
+  BK_node_add(root, grow, -1);
+
   BKContext *ctx = BK_context_new(root);
   BuiRaster *raster = BUI_raster_create(W, H);
   BK_render(ctx, raster, W, H, 1);
@@ -66,6 +73,20 @@ int main(void)
   CHECK(BK_textarea_tab_size(area) == 1);
   BK_textarea_set_tab_size(area, 99);
   CHECK(BK_textarea_tab_size(area) == 16);
+
+  /* A growing HTML field's cached natural height must follow its tab width. */
+  BK_textarea_set_tab_size(grow, 1);
+  float gx0, gx1, gy, gh;
+  BK_textarea_pos(grow, 0, &gx0, &gy, &gh);
+  BK_textarea_pos(grow, 1, &gx1, &gy, &gh);
+  const int tab1 = (int)(gx1 - gx0);
+  CHECK(tab1 > 0);
+  BK_set_num(grow, "measure_w", (double)(2 * tab1 + 12)); /* room for two 1-column tabs, not two 8-column tabs */
+  int nat1[2], nat8[2];
+  BK_node_natural(grow, nat1);
+  BK_textarea_set_tab_size(grow, 8);
+  BK_node_natural(grow, nat8);
+  CHECK(nat8[1] > nat1[1]);
 
   BK_context_free(ctx);
   BUI_raster_free(raster);

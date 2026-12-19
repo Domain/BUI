@@ -79,8 +79,9 @@ static int ta_ins(const BKNode *n, int side)
 static float ta_font_begin(const BKNode *n)
 {
   const float saved = bk_text_scale;
+  const float scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
+  bk_text_scale = BK_HTML(n) ? scale * BK_HTML_SCALE() : scale;
   if (BK_HTML(n)) {
-    bk_text_scale = (n->font_scale > 0.0f ? n->font_scale : 1.0f) * BK_HTML_SCALE();
     bk_html_text_scale = bk_text_scale;
   }
   return saved;
@@ -144,6 +145,31 @@ static void ta_draw_run(const TAData *t, float x, float baseline, const char *s,
   float f[4];
   bk_rgba(col, f);
   ta_draw_run_f(t, x, baseline, s, len, f);
+}
+
+/* IME composition runs are measured and drawn with the textarea's tab width. */
+static float ta_ime_caret_offset(const TAData *t, const BKImeComp *c)
+{
+  if (c->len == 0 || c->cursor < 0) {
+    return 0.0f;
+  }
+  return ta_width(t, c->text, BK_MIN(c->cursor, c->len));
+}
+
+static void ta_ime_draw_underline(const TAData *t, const BKImeComp *c, float x, float bottom,
+                                  float clip_w, const uchar color[4])
+{
+  if (c->len == 0) {
+    return;
+  }
+  const float y = bottom - 6.0f;
+  const float w = BK_MIN(ta_width(t, c->text, c->len), clip_w - 2.0f);
+  bk_fill(floorf(x), y - 1.0f, w, 1.0f, color);
+  if (c->sel_start >= 0 && c->sel_end > c->sel_start && c->sel_end <= c->len) {
+    const float sx = x + ta_width(t, c->text, c->sel_start);
+    const float sw = ta_width(t, c->text + c->sel_start, c->sel_end - c->sel_start);
+    bk_fill(floorf(sx), y - 2.0f, BK_MIN(sw, clip_w - 2.0f), 2.0f, color);
+  }
 }
 
 /* The text as visual lines: one per '\n'-separated line, and for wrap_px > 0 each of those broken
@@ -530,6 +556,7 @@ void BK_textarea_set_tab_size(BKNode *n, int size)
   }
   t->tab_size = next;
   ta_reindex(n);
+  bk_relayout(n); /* natural height of a growing HTML field depends on the tab width too */
   bk_invalidate(n);
 }
 
@@ -944,7 +971,7 @@ void bk_textarea_html_draw(BKNode *n)
   if (t->len == 0 && n->placeholder && n->placeholder[0] && !(focused && t->ime.len)) { /* ::placeholder, under the caret */
     static const uchar hint[4] = {0x75, 0x75, 0x75, 255};
     const BKRect first = bk_rect(n->x, n->y + py, n->w, lh);
-    bk_text(x0, bk_text_baseline(&first), n->placeholder, (int)strlen(n->placeholder), hint, false);
+    ta_draw_run(t, x0, bk_text_baseline(&first), n->placeholder, (int)strlen(n->placeholder), hint);
   }
   for (int line = t->scroll; line < t->nlines; line++) {
     const int y = n->y + py + (line - t->scroll) * lh;
@@ -975,7 +1002,7 @@ void bk_textarea_html_draw(BKNode *n)
     }
     if (focused && !sel && t->caret >= la && t->caret <= lb) {
       const float cx = x0 + ta_width(t, t->text + la, t->caret - la) +
-                       bk_ime_caret_offset(&t->ime, false);
+                       ta_ime_caret_offset(t, &t->ime);
       bk_fill(floorf(cx), (float)y, bw, (float)lh, tc);
     }
     if (focused && t->caret >= la && t->caret <= lb) {
@@ -1045,9 +1072,9 @@ static void draw_caret_line(BKNode *n, int a, int b, float x, const BKRect *line
   const BKImeComp *c = &t->ime;
   const float cx = x + ta_width(t, t->text + a, t->caret - a);
   draw_line_spans(t, a, t->caret, x, line, def);
-  bk_text(cx, bk_text_baseline(line), c->text, c->len, def, false);
+  ta_draw_run(t, cx, bk_text_baseline(line), c->text, c->len, def);
   draw_line_spans(t, t->caret, b, cx + ta_width(t, c->text, c->len), line, def);
-  bk_ime_draw_underline(c, cx, (float)line->ymax, (float)bk_rw(line), def, false);
+  ta_ime_draw_underline(t, c, cx, (float)line->ymax, (float)bk_rw(line), def);
 }
 
 static void ta_draw(BKNode *n)
@@ -1093,7 +1120,7 @@ static void ta_draw(BKNode *n)
     }
     if (focused && t->caret >= la && t->caret <= lb) {
       const float cx = x0 + ta_width(t, t->text + la, t->caret - la) +
-                       bk_ime_caret_offset(&t->ime, false);
+                       ta_ime_caret_offset(t, &t->ime);
       bk_fill(floorf(cx), (float)y + 1, BK_MAX(1.0f, floorf(0.1f * bk_unit() + 0.5f)),
               (float)lh - 2, bk_theme.cursor);
       bk_ime_set_candidate(&t->ime, n->x, y + lh + 1); /* the caret line's lower edge */
