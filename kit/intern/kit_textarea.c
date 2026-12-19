@@ -252,12 +252,26 @@ static void ta_changed(BKNode *n)
   bk_emit(n, BK_EV_CHANGE, NULL, TA(n)->caret, 0);
 }
 
-static void ta_insert_raw(TAData *t, int off, const char *s)
+static bool ta_reserve(TAData *t, int need)
+{
+  if (need <= t->cap) {
+    return true;
+  }
+  const int cap = need + 64;
+  char *p = (char *)realloc(t->text, (size_t)cap);
+  if (!p) {
+    return false; /* keep the old buffer and length intact */
+  }
+  t->text = p;
+  t->cap = cap;
+  return true;
+}
+
+static bool ta_insert_raw(TAData *t, int off, const char *s)
 {
   const int n = (int)strlen(s);
-  if (t->len + n + 1 > t->cap) {
-    t->cap = t->len + n + 64;
-    t->text = (char *)realloc(t->text, (size_t)t->cap);
+  if (!ta_reserve(t, t->len + n + 1)) {
+    return false;
   }
   off = BK_CLAMP(off, 0, t->len);
   memmove(t->text + off + n, t->text + off, (size_t)(t->len - off + 1));
@@ -272,6 +286,7 @@ static void ta_insert_raw(TAData *t, int off, const char *s)
       t->spans[i].end += n;
     }
   }
+  return true;
 }
 
 static void ta_delete_raw(TAData *t, int a, int b)
@@ -290,9 +305,12 @@ static void ta_delete_raw(TAData *t, int a, int b)
 void BK_textarea_insert(BKNode *n, int off, const char *text)
 {
   TAData *t = TA(n);
-  ta_insert_raw(t, off, text ? text : "");
+  const char *s = text ? text : "";
+  if (!ta_insert_raw(t, off, s)) {
+    return;
+  }
   if (t->caret >= off) {
-    t->caret += (int)strlen(text ? text : "");
+    t->caret += (int)strlen(s);
   }
   t->anchor = -1;
   ta_reindex(n);
@@ -391,12 +409,18 @@ int bk_textarea_set_text(BKNode *n, const char *s)
 {
   TAData *t = TA(n);
   const char *next = s ? s : "";
-  if (t->len != (int)strlen(next) || memcmp(t->text ? t->text : "", next, t->len) != 0) {
+  const int next_len = (int)strlen(next);
+  if (!ta_reserve(t, next_len + 1)) {
+    return 0; /* keep the old text and cursor intact */
+  }
+  if (t->len != next_len || memcmp(t->text ? t->text : "", next, t->len) != 0) {
     bk_undo_record(n, 3);
   }
   ta_delete_raw(t, 0, t->len);
   t->nspans = 0;
-  ta_insert_raw(t, 0, s ? s : "");
+  if (!ta_insert_raw(t, 0, next)) {
+    return 0; /* capacity was reserved above; defensive */
+  }
   t->caret = BK_MIN(t->caret, t->len);
   t->anchor = -1;
   ta_reindex(n);
@@ -634,8 +658,9 @@ static int ta_key(BKNode *n, BKEvent *e)
     if (clip) {
       bk_undo_record(n, 1);
       delete_selection(n);
-      ta_insert_raw(t, t->caret, clip);
-      t->caret += (int)strlen(clip);
+      if (ta_insert_raw(t, t->caret, clip)) {
+        t->caret += (int)strlen(clip);
+      }
       free(clip);
       edited = true;
     }
@@ -694,8 +719,9 @@ static int ta_key(BKNode *n, BKEvent *e)
                                                                                      e->text;
     bk_undo_record(n, 1);
     delete_selection(n);
-    ta_insert_raw(t, t->caret, ins);
-    t->caret += (int)strlen(ins);
+    if (ta_insert_raw(t, t->caret, ins)) {
+      t->caret += (int)strlen(ins);
+    }
     t->anchor = -1;
     edited = true;
   }

@@ -4101,6 +4101,9 @@ int BK_button(BKContext *ctx, int x, int y, int button, int release, int mods)
     return 0;
   }
   BKEvent e = make_event(ctx, under, x, y, mods);
+  if (!release) {
+    ctx->interaction++; /* a raw press starts its own undo step; its release joins it */
+  }
   ctx->in_input++;
   raw_event(under, release ? BK_EV_RELEASE : BK_EV_PRESS, mods, &e, button);
   ctx->in_input--;
@@ -4214,26 +4217,43 @@ static bool undo_prepare_redo(BKContext *ctx, int start)
 {
   for (int i = ctx->undo_pos - 1; i >= start; i--) {
     BKUndo *u = &ctx->undo[i];
-    if (u->kind != 1 && u->kind != 3) {
-      continue;
-    }
-    const char *after = NULL;
+    const BKUndo *next_same = NULL;
     for (int j = i + 1; j < ctx->undo_pos; j++) {
       const BKUndo *next = &ctx->undo[j];
-      if (next->node == u->node && (next->kind == 1 || next->kind == 3) && next->t[0]) {
-        after = next->t[0]; /* text right before the next entry on this node = right after u */
+      if (next->node != u->node) {
+        continue;
+      }
+      if (u->kind == 1 || u->kind == 3) {
+        if ((next->kind == 1 || next->kind == 3) && next->t[0]) {
+          next_same = next;
+          break;
+        }
+      }
+      else if (next->kind == u->kind) {
+        next_same = next;
         break;
       }
     }
-    if (!after) {
-      after = node_text(u->node);
+    if (u->kind == 0) {
+      u->v[1] = next_same && next_same->kind == 0 ? next_same->v[0] : u->node->value;
     }
-    char *copy = bk_strdup(after ? after : "");
-    if (!copy) {
-      return false;
+    else if (u->kind == 1 || u->kind == 3) {
+      const char *after = next_same && next_same->t[0] ? next_same->t[0] : node_text(u->node);
+      char *copy = bk_strdup(after ? after : "");
+      if (!copy) {
+        return false;
+      }
+      free(u->t[1]);
+      u->t[1] = copy;
     }
-    free(u->t[1]);
-    u->t[1] = copy;
+    else {
+      if (next_same && next_same->kind == u->kind) {
+        memcpy(u->c[1], next_same->c[0], sizeof(float[4]));
+      }
+      else {
+        memcpy(u->c[1], u->node->color, sizeof(float[4]));
+      }
+    }
   }
   return true;
 }
@@ -4251,8 +4271,11 @@ static bool undo_apply(BKContext *ctx, BKUndo *u, int slot)
       return false; /* snapshot unavailable: do not touch the text or consume the entry */
     }
     if (n->cls == &bk_cls_textarea) {
-      BK_set_str(n, "value", u->t[slot]); /* clear natural-size cache */
-      bk_relayout(n);                     /* growing fields need a fresh layout, not just a redraw */
+      if (!BK_set_str(n, "value", u->t[slot])) {
+        ctx->in_undo = 0;
+        return false; /* text buffer could not grow: leave text, cursor and history alone */
+      }
+      bk_relayout(n); /* growing fields need a fresh layout, not just a redraw */
       bk_emit(n, BK_EV_CHANGE, NULL, 0, 0);
     }
     else {
@@ -4281,8 +4304,13 @@ int BK_undo(BKContext *ctx)
   }
   int applied = 0;
   for (int i = ctx->undo_pos - 1; i >= start; i--) {
+    const int before_pos = ctx->undo_pos;
+    const int before_nundo = ctx->nundo;
     if (!undo_apply(ctx, &ctx->undo[i], 0)) {
       break;
+    }
+    if (ctx->undo_pos != before_pos || ctx->nundo != before_nundo) {
+      return 1; /* a replay callback invalidated or rewrote history: keep its result */
     }
     ctx->undo_pos = i;
     applied++;
@@ -4298,8 +4326,13 @@ int BK_redo(BKContext *ctx)
   const int group = ctx->undo[ctx->undo_pos].interaction;
   int applied = 0;
   while (ctx->undo_pos < ctx->nundo && ctx->undo[ctx->undo_pos].interaction == group) {
+    const int before_pos = ctx->undo_pos;
+    const int before_nundo = ctx->nundo;
     if (!undo_apply(ctx, &ctx->undo[ctx->undo_pos], 1)) {
       break; /* keep the entry so a later attempt can retry after memory recovers */
+    }
+    if (ctx->undo_pos != before_pos || ctx->nundo != before_nundo) {
+      return 1; /* a replay callback invalidated or rewrote history: keep its result */
     }
     ctx->undo_pos++;
     applied++;
