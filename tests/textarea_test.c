@@ -39,6 +39,9 @@ static void on_emit(void *data, BKNode *node, int kind, void *ref, double a, dou
     BK_set_str(g_grow, "value", "short");
     BK_key_taken(g_ctx);
   }
+  else if (kind == BK_EV_KEYRELEASE && ref && strstr((const char *)ref, "F8")) {
+    BK_set_str(g_area, "value", "release");
+  }
 }
 
 int main(void)
@@ -128,6 +131,12 @@ int main(void)
   CHECK(strcmp(BK_get_str(g_area, "value"), "Bx") == 0);
   CHECK(BK_undo(g_ctx) != 0);
   CHECK(strcmp(BK_get_str(g_area, "value"), "B") == 0);
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "programmaticax") == 0);
+
+  /* Key-release callbacks run in an input scope too, so their edits are undoable. */
+  BK_key_release(g_ctx, "F8", 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "release") == 0);
   CHECK(BK_undo(g_ctx) != 0);
   CHECK(strcmp(BK_get_str(g_area, "value"), "programmaticax") == 0);
 
