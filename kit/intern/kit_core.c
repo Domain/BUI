@@ -4258,7 +4258,7 @@ static bool undo_prepare_redo(BKContext *ctx, int start)
   return true;
 }
 
-static bool undo_apply(BKContext *ctx, BKUndo *u, int slot)
+static bool undo_apply(BKContext *ctx, const BKUndo *u, int slot)
 {
   BKNode *n = u->node;
   ctx->in_undo = 1;
@@ -4289,8 +4289,27 @@ static bool undo_apply(BKContext *ctx, BKUndo *u, int slot)
   return true;
 }
 
+/* A replay callback can compact history by detaching or disabling other nodes. Find where the entry
+ * being replayed ended up (or -1 if the callback removed it). */
+static int undo_find(const BKContext *ctx, const BKUndo *want)
+{
+  for (int i = 0; i < ctx->nundo; i++) {
+    const BKUndo *u = &ctx->undo[i];
+    if (u->node == want->node && u->kind == want->kind &&
+        u->interaction == want->interaction && u->t[0] == want->t[0] &&
+        u->t[1] == want->t[1] && u->v[0] == want->v[0] &&
+        memcmp(u->c[0], want->c[0], sizeof(u->c[0])) == 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 int BK_undo(BKContext *ctx)
 {
+  if (ctx->in_undo) {
+    return 0; /* a replay callback cannot start another undo step */
+  }
   if (ctx->undo_pos == 0) {
     return 0;
   }
@@ -4304,12 +4323,17 @@ int BK_undo(BKContext *ctx)
   }
   int applied = 0;
   for (int i = ctx->undo_pos - 1; i >= start; i--) {
+    const BKUndo cur = ctx->undo[i];
     const int before_pos = ctx->undo_pos;
     const int before_nundo = ctx->nundo;
-    if (!undo_apply(ctx, &ctx->undo[i], 0)) {
+    if (!undo_apply(ctx, &cur, 0)) {
       break;
     }
     if (ctx->undo_pos != before_pos || ctx->nundo != before_nundo) {
+      const int at = undo_find(ctx, &cur);
+      if (at >= 0) {
+        ctx->undo_pos = at; /* commit this entry as undone even though history compacted */
+      }
       return 1; /* a replay callback invalidated or rewrote history: keep its result */
     }
     ctx->undo_pos = i;
@@ -4320,18 +4344,26 @@ int BK_undo(BKContext *ctx)
 
 int BK_redo(BKContext *ctx)
 {
+  if (ctx->in_undo) {
+    return 0; /* a replay callback cannot start another redo step */
+  }
   if (ctx->undo_pos >= ctx->nundo) {
     return 0;
   }
   const int group = ctx->undo[ctx->undo_pos].interaction;
   int applied = 0;
   while (ctx->undo_pos < ctx->nundo && ctx->undo[ctx->undo_pos].interaction == group) {
+    const BKUndo cur = ctx->undo[ctx->undo_pos];
     const int before_pos = ctx->undo_pos;
     const int before_nundo = ctx->nundo;
-    if (!undo_apply(ctx, &ctx->undo[ctx->undo_pos], 1)) {
+    if (!undo_apply(ctx, &cur, 1)) {
       break; /* keep the entry so a later attempt can retry after memory recovers */
     }
     if (ctx->undo_pos != before_pos || ctx->nundo != before_nundo) {
+      const int at = undo_find(ctx, &cur);
+      if (at >= 0) {
+        ctx->undo_pos = at + 1; /* commit this entry as redone even though history compacted */
+      }
       return 1; /* a replay callback invalidated or rewrote history: keep its result */
     }
     ctx->undo_pos++;

@@ -19,17 +19,35 @@ static int g_fail = 0;
 static BKContext *g_ctx;
 static BKNode *g_area;
 static BKNode *g_grow;
+static BKNode *g_other;
 static int g_normalize;
+static int g_reenter;
+static int g_reenter_undo;
+static int g_reenter_redo;
+static int g_disable_other;
 
 static void on_emit(void *data, BKNode *node, int kind, void *ref, double a, double b)
 {
   (void)data;
   (void)a;
   (void)b;
-  if (kind == BK_EV_CHANGE && node == g_area && g_normalize) {
-    g_normalize = 0;
-    BK_set_str(g_area, "value", "B"); /* same interaction as the typed edit */
-    return;
+  if (kind == BK_EV_CHANGE && node == g_area) {
+    if (g_normalize) {
+      g_normalize = 0;
+      BK_set_str(g_area, "value", "B"); /* same interaction as the typed edit */
+      return;
+    }
+    if (g_reenter) {
+      g_reenter = 0;
+      g_reenter_undo = BK_undo(g_ctx);
+      g_reenter_redo = BK_redo(g_ctx);
+      return;
+    }
+    if (g_disable_other) {
+      g_disable_other = 0;
+      BK_set_num(g_other, "enabled", 0);
+      return;
+    }
   }
   if (kind == BK_EV_KEY && ref && strstr((const char *)ref, "F5")) {
     BK_set_str(g_area, "value", "programmatic");
@@ -37,6 +55,26 @@ static void on_emit(void *data, BKNode *node, int kind, void *ref, double a, dou
   }
   else if (kind == BK_EV_KEY && ref && strstr((const char *)ref, "F6")) {
     BK_set_str(g_grow, "value", "short");
+    BK_key_taken(g_ctx);
+  }
+  else if (kind == BK_EV_KEY && ref && strstr((const char *)ref, "F7")) {
+    g_reenter = 1;
+    BK_set_str(g_area, "value", "reentrant");
+    BK_key_taken(g_ctx);
+  }
+  else if (kind == BK_EV_KEY && ref && strstr((const char *)ref, "F9")) {
+    const char *cur = BK_get_str(g_area, "value");
+    if (cur[0]) {
+      BK_set_str(g_area, "value", cur + 1); /* self-alias suffix: must copy before edit */
+    }
+    BK_key_taken(g_ctx);
+  }
+  else if (kind == BK_EV_KEY && ref && strstr((const char *)ref, "F10")) {
+    BK_set_str(g_other, "value", "A2");
+    BK_key_taken(g_ctx);
+  }
+  else if (kind == BK_EV_KEY && ref && strstr((const char *)ref, "F11")) {
+    BK_set_str(g_area, "value", "B2");
     BK_key_taken(g_ctx);
   }
   else if (kind == BK_EV_KEYRELEASE && ref && strstr((const char *)ref, "F8")) {
@@ -51,6 +89,10 @@ int main(void)
   g_area = BK_node_new("textarea");
   BK_set_str(g_area, "value", "original");
   BK_node_add(root, g_area, -1);
+
+  g_other = BK_node_new("textarea");
+  BK_set_str(g_other, "value", "A0");
+  BK_node_add(root, g_other, -1);
 
   g_grow = BK_node_new("textarea");
   BK_set_num(g_grow, "html", 1);
@@ -139,6 +181,39 @@ int main(void)
   CHECK(strcmp(BK_get_str(g_area, "value"), "release") == 0);
   CHECK(BK_undo(g_ctx) != 0);
   CHECK(strcmp(BK_get_str(g_area, "value"), "programmaticax") == 0);
+
+  /* History compaction during replay must still commit the replayed entry. */
+  const int before_depth = BK_undo_depth(g_ctx, &redo);
+  BK_key(g_ctx, "", "F10", 0); /* g_other -> A2 */
+  BK_key(g_ctx, "", "F11", 0); /* g_area -> B2 */
+  CHECK(strcmp(BK_get_str(g_area, "value"), "B2") == 0);
+  g_disable_other = 1;
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "programmaticax") == 0);
+  depth = BK_undo_depth(g_ctx, &redo);
+  CHECK(depth == before_depth && redo == 1);
+  CHECK(BK_redo(g_ctx) != 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "B2") == 0);
+  depth = BK_undo_depth(g_ctx, &redo);
+  CHECK(depth == before_depth + 1 && redo == 0);
+
+  /* A replay callback cannot start nested undo/redo on the same context. */
+  BK_key(g_ctx, "", "F7", 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "reentrant") == 0);
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(g_reenter_undo == 0 && g_reenter_redo == 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "B2") == 0);
+
+  /* A value pointer into the textarea's own buffer may be passed back to the setter. */
+  BK_key(g_ctx, "", "F9", 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "2") == 0);
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "B2") == 0);
+  const char *cur = BK_get_str(g_area, "value");
+  char copy[64];
+  snprintf(copy, sizeof(copy), "%s", cur);
+  BK_set_str(g_area, "value", cur); /* same-content self-alias must not clear the field */
+  CHECK(strcmp(BK_get_str(g_area, "value"), copy) == 0);
 
   BK_context_free(g_ctx);
   BK_node_free(root);
