@@ -4151,7 +4151,8 @@ void bk_undo_record(BKNode *n, int kind)
   }
   if (ctx->undo_pos > 0 && ctx->undo_pos == ctx->nundo) { /* no redo branch to invalidate */
     const BKUndo *top = &ctx->undo[ctx->undo_pos - 1];
-    const bool same_interaction = top->node == n && top->interaction == ctx->interaction;
+    const bool same_interaction = top->node == n && top->kind == kind &&
+                                  top->interaction == ctx->interaction;
     const bool typing_burst = kind == 1 && top->kind == 1 && top->node == n &&
                               ctx->interaction - top->interaction <= 24;
     if (same_interaction || typing_burst) {
@@ -4162,6 +4163,13 @@ void bk_undo_record(BKNode *n, int kind)
     undo_entry_free(&ctx->undo[i]); /* drop the redo tail */
   }
   ctx->nundo = ctx->undo_pos;
+  char *snap = NULL;
+  if (kind == 1 || kind == 3) {
+    snap = bk_strdup(node_text(n));
+    if (!snap) {
+      return; /* redo tail dropped; the text change proceeds unrecorded rather than clearing on undo */
+    }
+  }
   if (ctx->nundo == BK_MAX_UNDO) {
     undo_entry_free(&ctx->undo[0]);
     memmove(ctx->undo, ctx->undo + 1, sizeof(BKUndo) * (BK_MAX_UNDO - 1));
@@ -4177,7 +4185,7 @@ void bk_undo_record(BKNode *n, int kind)
     u->v[0] = n->value;
   }
   else if (kind == 1 || kind == 3) {
-    u->t[0] = bk_strdup(node_text(n));
+    u->t[0] = snap;
   }
   else {
     memcpy(u->c[0], n->color, sizeof(float[4]));
@@ -4193,7 +4201,7 @@ static void undo_capture(BKUndo *u, int slot)
   }
   else if (u->kind == 1 || u->kind == 3) {
     free(u->t[slot]);
-    u->t[slot] = bk_strdup(node_text(n));
+    u->t[slot] = bk_strdup(node_text(n)); /* NULL on OOM: replay skips it instead of clearing text */
   }
   else {
     memcpy(u->c[slot], n->color, sizeof(float[4]));
@@ -4208,12 +4216,17 @@ static void undo_apply(BKContext *ctx, BKUndo *u, int slot)
     bk_set_value(n, u->v[slot]);
   }
   else if (u->kind == 1 || u->kind == 3) {
+    if (!u->t[slot]) {
+      ctx->in_undo = 0;
+      return; /* snapshot could not be captured: leave the text untouched */
+    }
     if (n->cls == &bk_cls_textarea) {
-      BK_set_str(n, "value", u->t[slot] ? u->t[slot] : ""); /* stale + relayout for growing fields */
+      BK_set_str(n, "value", u->t[slot]); /* clear natural-size cache */
+      bk_relayout(n);                     /* growing fields need a fresh layout, not just a redraw */
       bk_emit(n, BK_EV_CHANGE, NULL, 0, 0);
     }
     else {
-      BK_set_str(n, "set_value", u->t[slot] ? u->t[slot] : "");
+      BK_set_str(n, "set_value", u->t[slot]);
     }
   }
   else {

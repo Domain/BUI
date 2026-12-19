@@ -19,13 +19,18 @@ static int g_fail = 0;
 static BKContext *g_ctx;
 static BKNode *g_area;
 static BKNode *g_grow;
+static int g_normalize;
 
 static void on_emit(void *data, BKNode *node, int kind, void *ref, double a, double b)
 {
   (void)data;
-  (void)node;
   (void)a;
   (void)b;
+  if (kind == BK_EV_CHANGE && node == g_area && g_normalize) {
+    g_normalize = 0;
+    BK_set_str(g_area, "value", "B"); /* same interaction as the typed edit */
+    return;
+  }
   if (kind == BK_EV_KEY && ref && strstr((const char *)ref, "F5")) {
     BK_set_str(g_area, "value", "programmatic");
     BK_key_taken(g_ctx);
@@ -112,6 +117,19 @@ int main(void)
   CHECK(strcmp(BK_get_str(g_grow, "value"), "one\ntwo\nthree") == 0);
   BK_node_natural(g_grow, nat_undo);
   CHECK(nat_undo[1] == nat_full[1]);
+
+  /* A replacement in the same interaction as typing is its own entry, so undo can stop at B. */
+  g_normalize = 1;
+  BK_textarea_set_caret(g_area, (int)strlen(BK_get_str(g_area, "value")));
+  BK_key(g_ctx, "a", "a", 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "B") == 0);
+  BK_textarea_set_caret(g_area, (int)strlen(BK_get_str(g_area, "value")));
+  BK_key(g_ctx, "x", "x", 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "Bx") == 0);
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "B") == 0);
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "programmaticax") == 0);
 
   BK_context_free(g_ctx);
   BK_node_free(root);
