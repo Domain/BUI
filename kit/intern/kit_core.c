@@ -4174,7 +4174,7 @@ void bk_undo_record(BKNode *n, int kind)
   if (kind == 0) {
     u->v[0] = n->value;
   }
-  else if (kind == 1) {
+  else if (kind == 1 || kind == 3) {
     u->t[0] = bk_strdup(node_text(n));
   }
   else {
@@ -4189,7 +4189,7 @@ static void undo_capture(BKUndo *u, int slot)
   if (u->kind == 0) {
     u->v[slot] = n->value;
   }
-  else if (u->kind == 1) {
+  else if (u->kind == 1 || u->kind == 3) {
     free(u->t[slot]);
     u->t[slot] = bk_strdup(node_text(n));
   }
@@ -4205,7 +4205,7 @@ static void undo_apply(BKContext *ctx, BKUndo *u, int slot)
   if (u->kind == 0) {
     bk_set_value(n, u->v[slot]);
   }
-  else if (u->kind == 1) {
+  else if (u->kind == 1 || u->kind == 3) {
     if (n->cls == &bk_cls_textarea) {
       bk_textarea_set_text(n, u->t[slot]);
       bk_emit(n, BK_EV_CHANGE, NULL, 0, 0);

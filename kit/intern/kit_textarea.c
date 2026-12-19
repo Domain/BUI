@@ -390,6 +390,10 @@ void BK_textarea_see(BKNode *n, int off)
 int bk_textarea_set_text(BKNode *n, const char *s)
 {
   TAData *t = TA(n);
+  const char *next = s ? s : "";
+  if (t->len != (int)strlen(next) || memcmp(t->text ? t->text : "", next, t->len) != 0) {
+    bk_undo_record(n, 3);
+  }
   ta_delete_raw(t, 0, t->len);
   t->nspans = 0;
   ta_insert_raw(t, 0, s ? s : "");
