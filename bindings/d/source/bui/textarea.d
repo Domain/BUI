@@ -61,6 +61,28 @@ void setCaret(Node textarea, int offset) {
                           offset);
 }
 
+/// 0: the usual thin bar; 1: a solid block over the character at the caret.
+void setCaretStyle(Node textarea, int style) {
+    BK_textarea_set_caret_style(requireHandle(textarea, "Textarea.setCaretStyle",
+                                             "no textarea node"), style);
+}
+
+int caretStyle(Node textarea) {
+    return BK_textarea_caret_style(requireHandle(textarea, "Textarea.caretStyle",
+                                                "no textarea node"));
+}
+
+/// Enable or disable the platform input method for this textarea.
+void setImeEnabled(Node textarea, bool enabled) {
+    BK_textarea_set_ime_enabled(requireHandle(textarea, "Textarea.setImeEnabled",
+                                             "no textarea node"), enabled ? 1 : 0);
+}
+
+bool imeEnabled(Node textarea) {
+    return BK_textarea_ime_enabled(requireHandle(textarea, "Textarea.imeEnabled",
+                                               "no textarea node")) != 0;
+}
+
 /// Selection start and end byte offsets.
 int[2] selection(Node textarea) {
     int start, end;

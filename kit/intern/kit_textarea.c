@@ -27,6 +27,7 @@ typedef struct TAData {
   char *text;
   int len, cap;
   int caret, anchor; /* anchor < 0: no selection */
+  int ime_disabled;  /* modal Normal mode turns the platform IME off */
   int tab_size;      /* columns a tab character occupies when measured and drawn */
   float want_x;      /* column memory for Up/Down */
   int scroll;        /* first visible line */
@@ -43,6 +44,9 @@ typedef struct TAData {
   Span *spans;
   int nspans;
   bool rows_set; /* "rows" was given (the browser look defaults to 2) */
+  int caret_style; /* 0: thin bar, 1: solid block (modal editors) */
+  double blink_t0; /* when the block caret last moved or the text changed */
+  int blink_caret, blink_len;
   BKImeComp ime; /* the IME composition at the caret */
 } TAData;
 
@@ -491,6 +495,80 @@ int bk_textarea_set_text(BKNode *n, const char *s)
 const char *bk_textarea_text(BKNode *n)
 {
   return TA(n)->text;
+}
+
+void BK_textarea_set_caret_style(BKNode *n, int style)
+{
+  TAData *t = TA(n);
+  const int next = style ? 1 : 0;
+  if (t->caret_style == next) {
+    return;
+  }
+  t->caret_style = next;
+  bk_invalidate(n);
+}
+
+bool bk_textarea_ime_allowed(BKNode *n)
+{
+  return TA(n) && !TA(n)->ime_disabled;
+}
+
+void BK_textarea_set_ime_enabled(BKNode *n, int enabled)
+{
+  TAData *t = TA(n);
+  const int off = enabled ? 0 : 1;
+  if (!t || t->ime_disabled == off) {
+    return;
+  }
+  t->ime_disabled = off;
+  if (off && t->ime.composing) {
+    bk_ime_comp_set(&t->ime, &(BKImeEvent){"", "", -1, -1, -1});
+  }
+  bk_invalidate(n);
+}
+
+int BK_textarea_ime_enabled(BKNode *n)
+{
+  return TA(n) && !TA(n)->ime_disabled;
+}
+
+int BK_textarea_caret_style(BKNode *n)
+{
+  return TA(n)->caret_style;
+}
+
+#define TA_CARET_BLINK_S 0.53
+
+static void ta_blink_sync(TAData *t, double now)
+{
+  if (t->blink_t0 <= 0.0 || t->caret != t->blink_caret || t->len != t->blink_len) {
+    t->blink_t0 = now;
+    t->blink_caret = t->caret;
+    t->blink_len = t->len;
+  }
+}
+
+bool bk_textarea_caret_visible(BKNode *n)
+{
+  TAData *t = TA(n);
+  const double now = bk_time();
+  if (!t) {
+    return true;
+  }
+  ta_blink_sync(t, now);
+  return (((long)((now - t->blink_t0) / TA_CARET_BLINK_S)) & 1) == 0;
+}
+
+double bk_textarea_next_blink(BKNode *n)
+{
+  TAData *t = TA(n);
+  const double now = bk_time();
+  if (!t) {
+    return 0.0;
+  }
+  ta_blink_sync(t, now);
+  return t->blink_t0 +
+         (floor((now - t->blink_t0) / TA_CARET_BLINK_S) + 1.0) * TA_CARET_BLINK_S;
 }
 
 /* -- input -- */
@@ -1008,7 +1086,33 @@ void bk_textarea_html_draw(BKNode *n)
     if (focused && !sel && t->caret >= la && t->caret <= lb) {
       const float cx = x0 + ta_width(t, t->text + la, t->caret - la) +
                        ta_ime_caret_offset(t, &t->ime);
-      bk_fill(floorf(cx), (float)y, bw, (float)lh, tc);
+      if (t->caret_style) {
+        if (bk_textarea_caret_visible(n)) {
+          int ce = t->caret;
+          if (t->caret < lb) {
+            BLI_str_cursor_step_utf8(t->text, t->len, &ce, STRCUR_DIR_NEXT, STRCUR_JUMP_NONE, true);
+          }
+          if (ce <= t->caret) {
+            ce = t->caret + 1;
+          }
+          const float cw = BK_MAX(1.0f, floorf(t->caret < lb ? ta_width(t, t->text + t->caret,
+                                                                      ce - t->caret)
+                                                               : bk_font_size() * 0.5f));
+          bk_fill(floorf(cx), (float)y, cw, (float)lh, bk_theme.cursor);
+          if (t->caret < lb) {
+            uchar bg[4];
+            for (int k = 0; k < 4; k++) {
+              bg[k] = (uchar)(fill[k] * 255.0f + 0.5f);
+            }
+            ta_draw_run(t, floorf(cx), bk_text_baseline(&lr), t->text + t->caret, ce - t->caret, bg);
+          }
+        }
+      }
+      else {
+        if (bk_textarea_caret_visible(n)) {
+          bk_fill(floorf(cx), (float)y, bw, (float)lh, tc);
+        }
+      }
     }
     if (focused && t->caret >= la && t->caret <= lb) {
       bk_ime_set_candidate(&t->ime, n->x, y + lh + 1);
@@ -1126,8 +1230,30 @@ static void ta_draw(BKNode *n)
     if (focused && t->caret >= la && t->caret <= lb) {
       const float cx = x0 + ta_width(t, t->text + la, t->caret - la) +
                        ta_ime_caret_offset(t, &t->ime);
-      bk_fill(floorf(cx), (float)y + 1, BK_MAX(1.0f, floorf(0.1f * bk_unit() + 0.5f)),
-              (float)lh - 2, bk_theme.cursor);
+      if (t->caret_style) {
+        if (bk_textarea_caret_visible(n)) {
+          int ce = t->caret;
+          if (t->caret < lb) {
+            BLI_str_cursor_step_utf8(t->text, t->len, &ce, STRCUR_DIR_NEXT, STRCUR_JUMP_NONE, true);
+          }
+          if (ce <= t->caret) {
+            ce = t->caret + 1;
+          }
+          const float cw = BK_MAX(1.0f, floorf(t->caret < lb ? ta_width(t, t->text + t->caret,
+                                                                      ce - t->caret)
+                                                               : bk_font_size() * 0.5f));
+          bk_fill(floorf(cx), (float)y + 1, cw, (float)lh - 2, bk_theme.cursor);
+          if (t->caret < lb) {
+            ta_draw_run(t, floorf(cx), bk_text_baseline(&lr), t->text + t->caret, ce - t->caret, w.inner);
+          }
+        }
+      }
+      else {
+        if (bk_textarea_caret_visible(n)) {
+          bk_fill(floorf(cx), (float)y + 1, BK_MAX(1.0f, floorf(0.1f * bk_unit() + 0.5f)),
+                  (float)lh - 2, bk_theme.cursor);
+        }
+      }
       bk_ime_set_candidate(&t->ime, n->x, y + lh + 1); /* the caret line's lower edge */
     }
   }
