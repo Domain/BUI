@@ -3347,11 +3347,41 @@ static BKNode *deepest(BKNode *n, int x, int y)
   return n;
 }
 
+/* The deepest node under the pointer, in whatever layer owns that point
+ * (a popup, the header, the root). Unlike hit_all it stops at plain labels
+ * and stacks, so a wheel can bubble from the content up through a scroll
+ * viewport even when the point itself belongs to no interactive widget. */
+static BKNode *deepest_at(BKContext *ctx, int x, int y)
+{
+  for (int i = ctx->npopups - 1; i >= 0; i--) {
+    if (bk_contains(ctx->popups[i], x, y)) {
+      BKNode *f = deepest(ctx->popups[i], x, y);
+      if (f) {
+        return f;
+      }
+    }
+  }
+  if (ctx->header && bk_contains(ctx->header, x, y)) {
+    return deepest(ctx->header, x, y);
+  }
+  if (y < ctx->header_h) {
+    return NULL;
+  }
+  return ctx->root ? deepest(ctx->root, x, y) : NULL;
+}
+
 BKNode *bk_wheel_target(BKContext *ctx, int x, int y)
 {
   BKNode *target = hit_all(ctx, x, y);
-  if (!target && ctx->root && y >= ctx->header_h) {
-    target = deepest(ctx->root, x, y); /* non-interactive area: let containers scroll */
+  /* A node that only listens for raw events (the window root keeps keys, a
+   * clickable row keeps presses) is not where a wheel belongs: the wheel
+   * bubbles from the deepest node under the pointer, so containers below an
+   * events-only ancestor (a scroll viewport inside the window) still see it. */
+  if (!target || (!(target->cls->flags & CLS_INTERACTIVE) && (target->flags & NF_EVENTS))) {
+    BKNode *deep = deepest_at(ctx, x, y);
+    if (deep) {
+      target = deep;
+    }
   }
   return target;
 }
