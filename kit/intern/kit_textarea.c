@@ -739,19 +739,21 @@ static int ta_key(BKNode *n, BKEvent *e)
     if (clip) {
       const int add = (int)strlen(clip);
       const int removed = sel ? b - a : 0;
-      if (ta_reserve(t, t->len - removed + add + 1)) {
-        bk_undo_record(n, 1);
-        if (sel) {
-          ta_delete_raw(t, a, b);
-          t->caret = a;
-          t->anchor = -1;
-        }
-        if (ta_insert_raw(t, t->caret, clip)) {
-          t->caret += add;
-        }
-        t->anchor = -1;
-        edited = true;
+      if (!ta_reserve(t, t->len - removed + add + 1)) {
+        free(clip);
+        return 1; /* out of memory: leave text, selection, history and scroll unchanged */
       }
+      bk_undo_record(n, 1);
+      if (sel) {
+        ta_delete_raw(t, a, b);
+        t->caret = a;
+        t->anchor = -1;
+      }
+      if (ta_insert_raw(t, t->caret, clip)) {
+        t->caret += add;
+      }
+      t->anchor = -1;
+      edited = true;
       free(clip);
     }
   }
