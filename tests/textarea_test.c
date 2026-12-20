@@ -20,6 +20,9 @@ static BKContext *g_ctx;
 static BKNode *g_area;
 static BKNode *g_grow;
 static BKNode *g_other;
+static BKNode *g_check;
+static BKNode *g_swatch;
+static const float g_red[4] = {1.0f, 0.0f, 0.0f, 1.0f};
 static int g_normalize;
 static int g_reenter;
 static int g_reenter_undo;
@@ -77,6 +80,14 @@ static void on_emit(void *data, BKNode *node, int kind, void *ref, double a, dou
     BK_set_str(g_area, "value", "B2");
     BK_key_taken(g_ctx);
   }
+  else if (kind == BK_EV_KEY && ref && strstr((const char *)ref, "F12")) {
+    BK_set_num(g_check, "set_value", 1.0);
+    BK_key_taken(g_ctx);
+  }
+  else if (kind == BK_EV_KEY && ref && strstr((const char *)ref, "F13")) {
+    BK_set_color(g_swatch, "set_value", g_red);
+    BK_key_taken(g_ctx);
+  }
   else if (kind == BK_EV_KEYRELEASE && ref && strstr((const char *)ref, "F8")) {
     BK_set_str(g_area, "value", "release");
   }
@@ -93,6 +104,11 @@ int main(void)
   g_other = BK_node_new("textarea");
   BK_set_str(g_other, "value", "A0");
   BK_node_add(root, g_other, -1);
+
+  g_check = BK_node_new("checkbox");
+  BK_node_add(root, g_check, -1);
+  g_swatch = BK_node_new("swatch");
+  BK_node_add(root, g_swatch, -1);
 
   g_grow = BK_node_new("textarea");
   BK_set_num(g_grow, "html", 1);
@@ -214,6 +230,22 @@ int main(void)
   snprintf(copy, sizeof(copy), "%s", cur);
   BK_set_str(g_area, "value", cur); /* same-content self-alias must not clear the field */
   CHECK(strcmp(BK_get_str(g_area, "value"), copy) == 0);
+
+  /* Numeric and color entries also restore their redo values. */
+  BK_key(g_ctx, "", "F12", 0);
+  CHECK(BK_get_num(g_check, "value") == 1.0);
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(BK_get_num(g_check, "value") == 0.0);
+  CHECK(BK_redo(g_ctx) != 0);
+  CHECK(BK_get_num(g_check, "value") == 1.0);
+
+  BK_key(g_ctx, "", "F13", 0);
+  float c[4];
+  CHECK(BK_get_color(g_swatch, "value", c) && c[0] == 1.0f && c[1] == 0.0f && c[2] == 0.0f && c[3] == 1.0f);
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(BK_get_color(g_swatch, "value", c) && c[0] == 1.0f && c[1] == 1.0f && c[2] == 1.0f && c[3] == 1.0f);
+  CHECK(BK_redo(g_ctx) != 0);
+  CHECK(BK_get_color(g_swatch, "value", c) && c[0] == 1.0f && c[1] == 0.0f && c[2] == 0.0f && c[3] == 1.0f);
 
   BK_context_free(g_ctx);
   BK_node_free(root);
