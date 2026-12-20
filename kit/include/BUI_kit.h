@@ -879,6 +879,15 @@ BKContext *BK_node_context(const BKNode *node);
  * Text via BK_set_str/get_str("value"); edits are byte offsets. */
 void BK_textarea_insert(BKNode *n, int offset, const char *text);
 void BK_textarea_delete(BKNode *n, int start, int end);
+/* Replace [start, end) with `len` bytes of `text` as one undo step (a delta,
+ * not a whole-text snapshot) and report the change. Returns 1 if it changed. */
+int BK_textarea_replace(BKNode *n, int start, int end, const char *text, int len);
+/* The text buffer and its byte length without copying. The pointer stays
+ * valid until the next edit; the text is UTF-8 and NUL-terminated. */
+const char *BK_textarea_text(BKNode *n);
+int BK_textarea_length(BKNode *n);
+/* Zero-based visual line the caret is on. */
+int BK_textarea_caret_line(BKNode *n);
 int BK_textarea_caret(BKNode *n);
 void BK_textarea_set_caret(BKNode *n, int offset);
 /* 0: the usual thin bar; 1: a solid block over the character under the caret. */

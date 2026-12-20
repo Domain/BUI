@@ -4185,6 +4185,81 @@ void bk_undo_record(BKNode *n, int kind)
   ctx->undo_pos = ctx->nundo;
 }
 
+void bk_undo_record_text(BKNode *n, int off, const char *oldText, int oldLen,
+                         const char *newText, int newLen)
+{
+  BKContext *ctx = bk_ctx(n);
+  if (!ctx || !ctx->in_input || ctx->in_undo) {
+    return;
+  }
+  if (oldLen == 0 && newLen == 0) {
+    return;
+  }
+  for (const BKNode *p = n; p; p = p->parent) {
+    if (p->cls->flags & CLS_POPUP) {
+      return;
+    }
+  }
+  if (ctx->undo_pos > 0) {
+    BKUndo *top = &ctx->undo[ctx->undo_pos - 1];
+    const int span = 24; /* a typing burst is one step */
+    const int newCur = top->t[1] ? (int)strlen(top->t[1]) : 0;
+    if (top->node == n && top->kind == 4 &&
+        ctx->interaction - top->interaction <= span &&
+        off >= top->off && off + oldLen <= top->off + newCur) {
+      const int rel = off - top->off;
+      const int keep = newCur - rel - oldLen;
+      char *merged = (char *)malloc((size_t)(rel + newLen + keep + 1));
+      if (rel > 0) {
+        memcpy(merged, top->t[1], (size_t)rel);
+      }
+      if (newLen > 0) {
+        memcpy(merged + rel, newText, (size_t)newLen);
+      }
+      if (keep > 0) {
+        memcpy(merged + rel + newLen, top->t[1] + rel + oldLen, (size_t)keep);
+      }
+      merged[rel + newLen + keep] = 0;
+      free(top->t[1]);
+      top->t[1] = merged;
+      if (strcmp(top->t[0] ? top->t[0] : "", merged) == 0) {
+        /* The burst cancelled itself: there is nothing left to undo. */
+        undo_entry_free(top);
+        ctx->nundo--;
+        ctx->undo_pos = ctx->nundo;
+      }
+      return;
+    }
+  }
+  for (int i = ctx->undo_pos; i < ctx->nundo; i++) {
+    undo_entry_free(&ctx->undo[i]); /* drop the redo tail */
+  }
+  ctx->nundo = ctx->undo_pos;
+  if (ctx->nundo == BK_MAX_UNDO) {
+    undo_entry_free(&ctx->undo[0]);
+    memmove(ctx->undo, ctx->undo + 1, sizeof(BKUndo) * (BK_MAX_UNDO - 1));
+    memset(&ctx->undo[BK_MAX_UNDO - 1], 0, sizeof(BKUndo));
+    ctx->nundo--;
+  }
+  BKUndo *u = &ctx->undo[ctx->nundo++];
+  memset(u, 0, sizeof(*u));
+  u->node = n;
+  u->kind = 4;
+  u->off = off;
+  u->interaction = ctx->interaction;
+  u->t[0] = (char *)malloc((size_t)oldLen + 1);
+  if (oldLen > 0) {
+    memcpy(u->t[0], oldText, (size_t)oldLen);
+  }
+  u->t[0][oldLen] = 0;
+  u->t[1] = (char *)malloc((size_t)newLen + 1);
+  if (newLen > 0) {
+    memcpy(u->t[1], newText, (size_t)newLen);
+  }
+  u->t[1][newLen] = 0;
+  ctx->undo_pos = ctx->nundo;
+}
+
 static void undo_capture(BKUndo *u, int slot)
 {
   BKNode *n = u->node;
@@ -4210,10 +4285,17 @@ static void undo_apply(BKContext *ctx, BKUndo *u, int slot)
   else if (u->kind == 1) {
     if (n->cls == &bk_cls_textarea) {
       bk_textarea_set_text(n, u->t[slot]);
-      bk_emit(n, BK_EV_CHANGE, NULL, 0, 0);
+      bk_emit(n, BK_EV_CHANGE, NULL, 0, 1); /* b: from undo/redo */
     }
     else {
       BK_set_str(n, "set_value", u->t[slot] ? u->t[slot] : "");
+    }
+  }
+  else if (u->kind == 4) {
+    if (n->cls == &bk_cls_textarea) {
+      bk_textarea_replace_raw(n, u->off, slot == 0 ? u->t[1] : u->t[0],
+                              slot == 0 ? u->t[0] : u->t[1]);
+      bk_emit(n, BK_EV_CHANGE, NULL, 0, 1); /* b: from undo/redo */
     }
   }
   else {
@@ -4230,7 +4312,9 @@ int BK_undo(BKContext *ctx)
   const int group = ctx->undo[ctx->undo_pos - 1].interaction;
   while (ctx->undo_pos > 0 && ctx->undo[ctx->undo_pos - 1].interaction == group) {
     BKUndo *u = &ctx->undo[--ctx->undo_pos];
-    undo_capture(u, 1);
+    if (u->kind != 4) {
+      undo_capture(u, 1); /* a delta already carries both sides */
+    }
     undo_apply(ctx, u, 0);
   }
   return 1;
