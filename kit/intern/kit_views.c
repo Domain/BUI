@@ -239,10 +239,10 @@ static void rv_click_select(BKNode *n, int row, BKEvent *e)
 
 /* A press on the scrollbar strip: drag the thumb, or jump to the click first.
  * The strip was decorative until this: a press in it fell through to the rows
- * underneath, so the bar could be seen and not touched. The numbers are the
- * paint's (rv_draw's "thin Blender scrollbar"), so what is drawn is what is
- * grabbed. */
-static void rv_bar_rects(BKNode *n, float *track_y, float *track_h, float *thumb_h)
+ * underneath, so the bar could be seen and not touched. The shared geometry
+ * is what rv_draw paints, so what is drawn is what is grabbed. */
+static void rv_bar_rects(BKNode *n, float *track_y, float *track_h, float *thumb_h,
+                         float *travel)
 {
   const int p = rv_pad();
   const int top = rv_top(n);
@@ -252,6 +252,10 @@ static void rv_bar_rects(BKNode *n, float *track_y, float *track_h, float *thumb
   *track_y = (float)(n->y + top);
   *track_h = (float)BK_MAX(1, track);
   *thumb_h = BK_MAX(u() * 0.6f, (float)track * vis / (float)BK_MAX(1, count));
+  *travel = (float)track - *thumb_h;
+  if (*travel < 0.0f) {
+    *travel = 0.0f; /* the thumb fills the track: no travel to divide by */
+  }
 }
 
 static int rv_bar_hit(BKNode *n, const BKEvent *e)
@@ -266,20 +270,20 @@ static int rv_bar_hit(BKNode *n, const BKEvent *e)
 
 static int rv_bar_press(BKNode *n, const BKEvent *e)
 {
-  float ty, th, thumb;
-  rv_bar_rects(n, &ty, &th, &thumb);
+  float ty, th, thumb, travel;
+  rv_bar_rects(n, &ty, &th, &thumb, &travel);
   const int max = rv_max_scroll(n);
   if (max <= 0) {
     return 1;
   }
-  const float span = BK_MAX(1.0f, th - thumb);
-  const float thumb_y = ty + span * (float)n->scroll / (float)max;
+  const float thumb_y = travel > 0.0f ? ty + travel * (float)n->scroll / (float)max : ty;
   n->dragmode = 1; /* the thumb is being dragged */
+  n->drag_orig = n->scroll;
   if (e->y >= thumb_y && e->y < thumb_y + thumb) {
-    n->drag_orig = n->scroll; /* grabbed it where it is: no jump */
+    /* grabbed it where it is: no jump */
   }
-  else { /* a click on the track puts the thumb there */
-    const float frac = BK_CLAMP(((float)e->y - ty - thumb * 0.5f) / span, 0.0f, 1.0f);
+  else if (travel > 0.0f) { /* a click on the track puts the thumb there */
+    const float frac = BK_CLAMP(((float)e->y - ty - thumb * 0.5f) / travel, 0.0f, 1.0f);
     n->scroll = (int)((double)frac * max + 0.5);
     n->drag_orig = n->scroll;
   }
@@ -292,12 +296,13 @@ static int rv_bar_drag(BKNode *n, BKEvent *e)
   if (n->dragmode != 1) {
     return 0;
   }
-  float ty, th, thumb;
-  rv_bar_rects(n, &ty, &th, &thumb);
+  float ty, th, thumb, travel;
+  rv_bar_rects(n, &ty, &th, &thumb, &travel);
   const int max = rv_max_scroll(n);
-  const float span = BK_MAX(1.0f, th - thumb);
-  n->scroll = BK_CLAMP((int)(n->drag_orig + (double)e->dy / span * max), 0, max);
-  bk_invalidate(n);
+  if (travel > 0.0f && max > 0) {
+    n->scroll = BK_CLAMP((int)(n->drag_orig + (double)e->dy / travel * max), 0, max);
+    bk_invalidate(n);
+  }
   return 1;
 }
 
@@ -314,6 +319,7 @@ static int rv_bar_release(BKNode *n, BKEvent *e)
 
 static int rv_press(BKNode *n, BKEvent *e)
 {
+  n->dragmode = 0; /* a forgotten grab must not leak into this press */
   if (n->edit) {
     return 1;
   }
@@ -352,7 +358,11 @@ static void rv_begin_rename(BKNode *n, int row)
 
 static int rv_dbl(BKNode *n, BKEvent *e)
 {
+  n->dragmode = 0;
   if (rv_bar_hit(n, e)) { /* a second press on the bar is still the bar's */
+    if (n->edit) {
+      return 1;
+    }
     return rv_bar_press(n, e);
   }
   const RowOps *ops = row_ops(n);
@@ -477,13 +487,13 @@ static void rv_draw(BKNode *n)
   }
   bk_clip_pop();
   if (sb) { /* thin Blender scrollbar */
-    const int top = rv_top(n);
-    const int track_h = n->h - p - top, vis = rv_visible(n);
-    const float th = BK_MAX(u() * 0.6f, (float)track_h * vis / count);
-    const float ty = n->y + top + (track_h - th) * n->scroll / (float)BK_MAX(1, count - vis);
+    float ty, th, thumb, travel;
+    rv_bar_rects(n, &ty, &th, &thumb, &travel);
+    const float max = (float)BK_MAX(1, rv_max_scroll(n));
+    const float thumb_y = travel > 0.0f ? ty + travel * (float)n->scroll / max : ty;
     float c[4];
     bk_rgba(bk_theme.scroll.item, c);
-    bk_roundbox(n->x + n->w - sb - p * 0.5f, ty, sb * 0.6f, th, sb * 0.3f, CNR_ALL, c);
+    bk_roundbox(n->x + n->w - sb - p * 0.5f, thumb_y, sb * 0.6f, thumb, sb * 0.3f, CNR_ALL, c);
   }
 }
 
