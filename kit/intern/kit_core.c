@@ -4267,10 +4267,10 @@ static bool undo_record_text(BKNode *n, int off, const char *oldText, int oldLen
   return true;
 }
 
-void bk_undo_record_text(BKNode *n, int off, const char *oldText, int oldLen,
+bool bk_undo_record_text(BKNode *n, int off, const char *oldText, int oldLen,
                          const char *newText, int newLen)
 {
-  (void)undo_record_text(n, off, oldText, oldLen, newText, newLen, false);
+  return undo_record_text(n, off, oldText, oldLen, newText, newLen, false);
 }
 
 bool bk_undo_record_text_force(BKNode *n, int off, const char *oldText, int oldLen,
