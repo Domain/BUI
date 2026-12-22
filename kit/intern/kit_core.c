@@ -4035,7 +4035,7 @@ int BK_scroll_px(BKContext *ctx, int x, int y, float dx, float dy, int mods)
   const float notch = 2.0f * (float)bk_unit();
   if (dx == 0.0f && dy == 0.0f && ctx->scroll_phase == BK_SCROLL_END) {
     BKNode *t = hit_all(ctx, x, y); /* the raw binding, as in in_BK_wheel */
-    if (!t) {
+    if (!t || !NODE_ENABLED(t)) {
       return 0;
     }
     const BKEvent e = make_event(ctx, t, x, y, mods); /* the finger lifted: nothing to scroll */

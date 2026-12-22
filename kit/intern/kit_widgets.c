@@ -1253,8 +1253,11 @@ static int sidetabs_wheel(BKNode *n, BKEvent *e)
 {
   /* Only over the tab column: the page to its right owns its own wheel, and
    * a popup covering the column keeps it. */
-  if (e->x >= n->x + side_bar_w() || wheel_over_popup(n, e)) {
+  if (e->x >= n->x + side_bar_w()) {
     return 0;
+  }
+  if (wheel_over_popup(n, e)) {
+    return 1; /* the open popup owns the wheel over the column: no tab change, no bubbling */
   }
   tabs_select(n, n->current - (e->delta > 0 ? 1 : -1));
   return 1;
