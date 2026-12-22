@@ -280,14 +280,14 @@ static int rv_bar_press(BKNode *n, const BKEvent *e)
   }
   else { /* a click on the track puts the thumb there */
     const float frac = BK_CLAMP(((float)e->y - ty - thumb * 0.5f) / span, 0.0f, 1.0f);
-    n->drag_orig = (double)frac * max;
-    n->scroll = (int)(n->drag_orig + 0.5);
+    n->scroll = (int)((double)frac * max + 0.5);
+    n->drag_orig = n->scroll;
   }
   bk_invalidate(n);
   return 1;
 }
 
-static int rv_bar_drag(BKNode *n, const BKEvent *e)
+static int rv_bar_drag(BKNode *n, BKEvent *e)
 {
   if (n->dragmode != 1) {
     return 0;
@@ -301,8 +301,9 @@ static int rv_bar_drag(BKNode *n, const BKEvent *e)
   return 1;
 }
 
-static int rv_bar_release(BKNode *n)
+static int rv_bar_release(BKNode *n, BKEvent *e)
 {
+  (void)e;
   if (n->dragmode != 1) {
     return 0;
   }
@@ -351,6 +352,9 @@ static void rv_begin_rename(BKNode *n, int row)
 
 static int rv_dbl(BKNode *n, BKEvent *e)
 {
+  if (rv_bar_hit(n, e)) { /* a second press on the bar is still the bar's */
+    return rv_bar_press(n, e);
+  }
   const RowOps *ops = row_ops(n);
   const int i = rv_row_at(n, e->y);
   if (i < 0 || (ops->press_row && ops->press_row(n, i, e))) {
@@ -1285,7 +1289,7 @@ static int tree_drag(BKNode *n, BKEvent *e)
 
 static int tree_release(BKNode *n, BKEvent *e)
 {
-  if (rv_bar_release(n)) {
+  if (rv_bar_release(n, e)) {
     return 1;
   }
   TREE(n)->toggle_col = 0;
