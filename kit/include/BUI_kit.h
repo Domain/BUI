@@ -887,8 +887,18 @@ int BK_textarea_replace(BKNode *n, int start, int end, const char *text, int len
  * valid until the next edit; the text is UTF-8 and NUL-terminated. */
 const char *BK_textarea_text(BKNode *n);
 int BK_textarea_length(BKNode *n);
-/* Zero-based visual line the caret is on. */
+/* Zero-based logical (hard) line the caret is on, unaffected by soft wrap. */
 int BK_textarea_caret_line(BKNode *n);
+/* 1-based logical line number when `visual` begins a logical line, 0 when it
+ * is a wrapped continuation. */
+int BK_textarea_line_number(BKNode *n, int visual);
+/* How many logical lines the text has. */
+int BK_textarea_line_count(BKNode *n);
+/* Break long lines at the node's width (1) or keep one visual line per
+ * logical line (0). The default follows the look: the browser textarea wraps
+ * until "wrap" 0, the Blender text box does not until 1. */
+void BK_textarea_set_wrap(BKNode *n, int on);
+int BK_textarea_wrap(BKNode *n);
 int BK_textarea_caret(BKNode *n);
 void BK_textarea_set_caret(BKNode *n, int offset);
 /* 0: the usual thin bar; 1: a solid block over the character under the caret. */

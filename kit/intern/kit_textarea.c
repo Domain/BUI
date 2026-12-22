@@ -33,9 +33,11 @@ typedef struct TAData {
   int scroll;        /* first visible line */
   int *lines;        /* visual line start offsets */
   uchar *soft;       /* soft[i]: line i continues line i-1 (wrapped, no newline between) */
+  int *hard;         /* hard[i]: 1-based logical line the visual line belongs to */
   int nlines, caplines;
   bool grow;     /* "grow": wraps at the width, and is sized by its lines (field-sizing: content) */
-  bool nowrap;   /* "wrap" 0: the browser look's wrap="off", one visual line per line */
+  bool wrap;     /* "wrap" 1: break long lines at the width; unset follows the look */
+  bool wrap_set; /* "wrap" was given explicitly, so it overrides the look's default */
   int wrapped_px, wrapped_h; /* the wrap width (0: none) and node height the lines were made for */
   float wrapped_scale;       /* the node font scale the lines were measured at */
   bool bar_drag;            /* the scrollbar's thumb is being dragged */
@@ -218,45 +220,82 @@ static bool ta_block_caret_glyph(const TAData *t, int line_b, const char **s, in
   return false;
 }
 
+/* The end of the visual line starting at `start` inside a hard line whose end
+ * is `b`: the rest of the line when it fits, else the last space that fits or
+ * the byte where the width is passed. `perChar` adds glyph advances, for an
+ * explicit wrap on a monospace editor; the browser look keeps measuring whole
+ * prefixes so a proportional face breaks where it is drawn. */
+static int ta_wrap_end(const TAData *t, bool perChar, int start, int b, int wrap_px)
+{
+  if (wrap_px <= 0 || start >= b) {
+    return b;
+  }
+  if (!perChar && ta_width(t, t->text + start, b - start) <= (float)wrap_px) {
+    return b;
+  }
+  int i = start, after_space = -1;
+  float w = 0.0f;
+  const float tab = ta_tab_px(t);
+  while (i < b) {
+    int nx = i;
+    BLI_str_cursor_step_utf8(t->text, t->len, &nx, STRCUR_DIR_NEXT, STRCUR_JUMP_NONE, true);
+    if (nx <= i) {
+      nx = i + 1;
+    }
+    if (nx > b) {
+      nx = b;
+    }
+    float step;
+    if (perChar) {
+      step = t->text[i] == '\t' ? tab : bk_text_width(t->text + i, nx - i, false);
+    }
+    else {
+      step = ta_width(t, t->text + start, nx - start) - w;
+    }
+    if (w + step > (float)wrap_px && i > start) {
+      break;
+    }
+    w += step;
+    if (t->text[i] == ' ') {
+      after_space = nx;
+    }
+    i = nx;
+  }
+  if (i >= b) {
+    return b;
+  }
+  return after_space > start ? after_space : i;
+}
+
 /* The text as visual lines: one per '\n'-separated line, and for wrap_px > 0 each of those broken
  * where it passes wrap_px (after the last space that fits, else inside the word). With store, the
  * line starts (and whether each continues the line before) are kept. Returns the line count. */
 static int ta_split(BKNode *n, TAData *t, int wrap_px, bool store)
 {
   const float saved = ta_font_begin(n);
+  const bool perChar = !t->grow && !BK_HTML(n);
   int count = 0;
+  int hard_no = 0;
   int a = 0;
   for (;;) {
     int b = a;
     while (b < t->len && t->text[b] != '\n') {
       b++;
     }
+    hard_no++;
     int start = a;
     for (;;) {
-      int end = b;
-      if (wrap_px > 0 && b > start && ta_width(t, t->text + start, b - start) > (float)wrap_px) {
-        int i = start, after_space = -1;
-        while (i < b) {
-          int nx = i;
-          BLI_str_cursor_step_utf8(t->text, t->len, &nx, STRCUR_DIR_NEXT, STRCUR_JUMP_NONE, true);
-          if (i > start && ta_width(t, t->text + start, nx - start) > (float)wrap_px) {
-            break;
-          }
-          if (t->text[i] == ' ') {
-            after_space = nx;
-          }
-          i = nx;
-        }
-        end = (i < b && after_space > start) ? after_space : i;
-      }
+      int end = ta_wrap_end(t, perChar, start, b, wrap_px);
       if (store) {
         if (count == t->caplines) {
           t->caplines = t->caplines ? t->caplines * 2 : 64;
           t->lines = (int *)realloc(t->lines, sizeof(int) * (size_t)t->caplines);
           t->soft = (uchar *)realloc(t->soft, (size_t)t->caplines);
+          t->hard = (int *)realloc(t->hard, sizeof(int) * (size_t)t->caplines);
         }
         t->lines[count] = start;
         t->soft[count] = start != a;
+        t->hard[count] = hard_no;
       }
       count++;
       if (end >= b) {
@@ -273,12 +312,12 @@ static int ta_split(BKNode *n, TAData *t, int wrap_px, bool store)
   return count;
 }
 
-/* Whether long lines break at the width: a growing field's do, and the browser look's do unless
- * wrap="off" (Chrome's <textarea> is white-space: pre-wrap); Blender's text box keeps its lines. */
+/* Whether long lines break at the width: a growing field's do, an explicit
+ * "wrap" says so on any look, and the browser look wraps unless wrap="off". */
 static bool ta_wraps(const BKNode *n)
 {
   const TAData *t = TAR(n);
-  return t->grow || (BK_HTML(n) && !t->nowrap);
+  return t->grow || (t->wrap_set ? t->wrap : BK_HTML(n));
 }
 
 /* The width the text may use in a node of outer width w (0: lines don't wrap). */
@@ -353,6 +392,18 @@ static int line_of(const TAData *t, int off)
   return lo;
 }
 
+/* The visual line that owns `off`. At a soft break two rows share the offset:
+ * the earlier one keeps it, so the caret shows at the end of the wrapped row
+ * rather than at the start of the next one, and End does not jump rows. */
+static int caret_line_of(const TAData *t, int off)
+{
+  int line = line_of(t, off);
+  if (line > 0 && t->soft[line] && t->lines[line] == off) {
+    line--;
+  }
+  return line;
+}
+
 static void ta_init(BKNode *n)
 {
   TAData *t = (TAData *)calloc(1, sizeof(TAData));
@@ -372,6 +423,7 @@ static void ta_free(BKNode *n)
   free(t->text);
   free(t->lines);
   free(t->soft);
+  free(t->hard);
   free(t->spans);
   free(t);
 }
@@ -453,7 +505,12 @@ static void ta_reindex_edit(BKNode *n, int start, int removed, int inserted)
 {
   TAData *t = TAR(n);
   const int wrap = ta_wrap_px(n, n->w);
-  if (wrap != t->wrapped_px || wrap > 0 || t->nlines <= 0 || t->caplines <= 0) {
+  /* The browser look keeps the full split: its proportional faces measure
+   * whole prefixes, and a wrap there is not a byte-local edit. An explicit
+   * wrap re-splits only the logical lines the edit touched, like the unwrapped
+   * path, so typing stays a line's work in either mode. */
+  if (wrap != t->wrapped_px || (wrap > 0 && (t->grow || BK_HTML(n))) ||
+      t->nlines <= 0 || t->caplines <= 0) {
     ta_reindex(n);
     return;
   }
@@ -482,19 +539,39 @@ static void ta_reindex_edit(BKNode *n, int start, int removed, int inserted)
     blockEndOld = t->lines[he + 1] - 1; /* the '\n' before the next hard line */
   }
   const int blockEndNew = blockEndOld + delta;
+  const int hardBase = t->hard[hb] - 1; /* logical lines before this block */
+  const int oldHard = t->hard[he] - hardBase;
 
-  int cap = 8, count = 0;
+  int cap = 8, count = 0, newHard = 0;
   int *starts = (int *)malloc(sizeof(int) * (size_t)cap);
+  uchar *softs = (uchar *)malloc((size_t)cap);
   int a = blockStart;
   for (;;) {
-    if (count == cap) {
-      cap *= 2;
-      starts = (int *)realloc(starts, sizeof(int) * (size_t)cap);
-    }
-    starts[count++] = a;
     int b = a;
     while (b < blockEndNew && t->text[b] != '\n') b++;
-    if (b >= blockEndNew) break;
+    newHard++;
+    int s = a;
+    for (;;) {
+      if (count == cap) {
+        cap *= 2;
+        starts = (int *)realloc(starts, sizeof(int) * (size_t)cap);
+        softs = (uchar *)realloc(softs, (size_t)cap);
+      }
+      starts[count] = s;
+      softs[count] = (uchar)(s != a);
+      count++;
+      if (wrap <= 0) {
+        break;
+      }
+      const int e = ta_wrap_end(t, true, s, b, wrap);
+      if (e >= b) {
+        break;
+      }
+      s = e;
+    }
+    if (b >= blockEndNew) {
+      break;
+    }
     a = b + 1;
   }
 
@@ -504,20 +581,30 @@ static void ta_reindex_edit(BKNode *n, int start, int removed, int inserted)
     t->caplines = newTotal + 64;
     t->lines = (int *)realloc(t->lines, sizeof(int) * (size_t)t->caplines);
     t->soft = (uchar *)realloc(t->soft, (size_t)t->caplines);
+    t->hard = (int *)realloc(t->hard, sizeof(int) * (size_t)t->caplines);
   }
+  const int hardDelta = newHard - oldHard;
   for (int i = he + 1; i < t->nlines; i++) {
     t->lines[i] += delta;
+    t->hard[i] += hardDelta;
   }
   if (tail > 0) {
     memmove(&t->lines[hb + count], &t->lines[he + 1], sizeof(int) * (size_t)tail);
     memmove(&t->soft[hb + count], &t->soft[he + 1], (size_t)tail);
+    memmove(&t->hard[hb + count], &t->hard[he + 1], sizeof(int) * (size_t)tail);
   }
+  int hardNo = hardBase + 1;
   for (int i = 0; i < count; i++) {
+    if (i > 0 && !softs[i]) {
+      hardNo++;
+    }
     t->lines[hb + i] = starts[i];
-    t->soft[hb + i] = 0;
+    t->soft[hb + i] = softs[i];
+    t->hard[hb + i] = hardNo;
   }
   t->nlines = newTotal;
   free(starts);
+  free(softs);
 }
 
 /* One undoable edit: record the delta, change the bytes, move the line index. */
@@ -676,7 +763,44 @@ int BK_textarea_length(BKNode *n)
 int BK_textarea_caret_line(BKNode *n)
 {
   TAData *t = TA(n);
-  return line_of(t, BK_CLAMP(t->caret, 0, t->len));
+  const int visual = line_of(t, BK_CLAMP(t->caret, 0, t->len));
+  return t->hard[visual] - 1;
+}
+
+/* 1-based logical line number when `visual` starts a logical line, 0 when the
+ * row is a wrapped continuation of the one above. A gutter draws the number
+ * only in the first case, so soft rows stay unnumbered. */
+int BK_textarea_line_number(BKNode *n, int visual)
+{
+  TAData *t = TA(n);
+  if (visual < 0 || visual >= t->nlines || t->soft[visual]) {
+    return 0;
+  }
+  return t->hard[visual];
+}
+
+int BK_textarea_line_count(BKNode *n)
+{
+  TAData *t = TA(n);
+  return t->nlines > 0 ? t->hard[t->nlines - 1] : 1;
+}
+
+void BK_textarea_set_wrap(BKNode *n, int on)
+{
+  TAData *t = TA(n);
+  const bool next = on != 0;
+  if (t->wrap_set && t->wrap == next) {
+    return;
+  }
+  t->wrap = next;
+  t->wrap_set = true;
+  ta_reindex(n);
+  bk_invalidate(n);
+}
+
+int BK_textarea_wrap(BKNode *n)
+{
+  return ta_wraps(n) ? 1 : 0;
 }
 
 int BK_textarea_caret(BKNode *n)
@@ -744,7 +868,7 @@ static void ta_set_view(BKNode *n, int axis, int first)
 void BK_textarea_see(BKNode *n, int off)
 {
   TAData *t = TA(n);
-  const int line = line_of(t, BK_CLAMP(off, 0, t->len)), vis = visible_lines(n);
+  const int line = caret_line_of(t, BK_CLAMP(off, 0, t->len)), vis = visible_lines(n);
   if (line < t->scroll) {
     t->scroll = line;
   }
@@ -961,7 +1085,7 @@ int BK_textarea_index_at(BKNode *n, int x, int y)
 
 static float caret_x(const TAData *t, int off)
 {
-  const int line = line_of(t, off);
+  const int line = caret_line_of(t, off);
   return ta_width(t, t->text + t->lines[line], off - t->lines[line]);
 }
 
@@ -1032,7 +1156,10 @@ bool bk_textarea_delete_selection(BKNode *n)
 
 static bool ta_bar_shown(const BKNode *n, const TAData *t)
 {
-  return ta_wraps(n) && t->nlines > visible_lines(n);
+  /* Only the browser look draws the kit's own scroller; an explicit wrap on
+   * the Blender look leaves the host's bar in charge and must not turn the
+   * right edge into an invisible drag target. */
+  return BK_HTML(n) && ta_wraps(n) && t->nlines > visible_lines(n);
 }
 
 static void ta_bar_rects(const BKNode *n, const TAData *t, BKRect *track, BKRect *thumb)
@@ -1185,7 +1312,7 @@ static int ta_key(BKNode *n, BKEvent *e)
   else if (bk_keysym_is(ks, "Up") || bk_keysym_is(ks, "Down") || bk_keysym_is(ks, "Prior") ||
            bk_keysym_is(ks, "Next"))
   {
-    const int line = line_of(t, t->caret);
+    const int line = caret_line_of(t, t->caret);
     int d = bk_keysym_is(ks, "Up") ? -1 : (bk_keysym_is(ks, "Down") ? 1 : 0);
     if (!d) {
       d = (bk_keysym_is(ks, "Prior") ? -1 : 1) * visible_lines(n);
@@ -1195,13 +1322,11 @@ static int ta_key(BKNode *n, BKEvent *e)
     keep_x = true;
   }
   else if (bk_keysym_is(ks, "Home")) {
-    move(t, ctrl ? 0 : t->lines[line_of(t, t->caret)], shift);
+    move(t, ctrl ? 0 : t->lines[caret_line_of(t, t->caret)], shift);
   }
   else if (bk_keysym_is(ks, "End")) {
-    const int line = line_of(t, t->caret);
-    /* on a wrapped line the end is before the break, or the caret would show on the next line */
-    const int end = line_end(t, line) - (line + 1 < t->nlines && t->soft[line + 1] && line_end(t, line) > t->lines[line] ? 1 : 0);
-    move(t, ctrl ? t->len : end, shift);
+    const int line = caret_line_of(t, t->caret);
+    move(t, ctrl ? t->len : line_end(t, line), shift);
   }
   else if (bk_keysym_is(ks, "BackSpace")) {
     if (!(edited = delete_selection(n)) && t->caret > 0) {
@@ -1306,12 +1431,17 @@ static int ta_set_num(BKNode *n, const char *key, double v)
     bk_stale(n); /* the cached natural size was for another width */
     return 1;
   }
-  if (strcmp(key, "wrap") == 0) { /* 0: the browser look's wrap="off" */
+  if (strcmp(key, "wrap") == 0) { /* 1: break long lines at the width; 0: no wrapping */
     TAData *t = TAR(n);
-    if (t->nowrap != (v == 0.0)) {
-      t->nowrap = v == 0.0;
-      ta_reindex(n);
-      bk_invalidate(n);
+    const bool on = v != 0.0;
+    const bool current = ta_wraps(n);
+    if (!t->wrap_set || t->wrap != on) {
+      t->wrap = on;
+      t->wrap_set = true;
+      if (current != on) {
+        ta_reindex(n);
+        bk_invalidate(n);
+      }
     }
     return 1;
   }
@@ -1394,6 +1524,7 @@ void bk_textarea_html_draw(BKNode *n)
   }
   int sa = -1, sb = -1;
   const bool sel = BK_textarea_selection(n, &sa, &sb);
+  const int caretLine = caret_line_of(t, t->caret);
   const float x0 = (float)(n->x + px);
   if (t->len == 0 && n->placeholder && n->placeholder[0] && !(focused && t->ime.len)) { /* ::placeholder, under the caret */
     static const uchar hint[4] = {0x75, 0x75, 0x75, 255};
@@ -1407,7 +1538,7 @@ void bk_textarea_html_draw(BKNode *n)
     }
     const int la = t->lines[line], lb = line_end(t, line);
     const BKRect lr = bk_rect(n->x, y, n->w, lh);
-    if (focused && t->ime.len && t->caret >= la && t->caret <= lb) {
+    if (focused && line == caretLine && t->ime.len) {
       draw_caret_line(n, la, lb, x0, &lr, tc);
     }
     else {
@@ -1542,6 +1673,7 @@ static void ta_draw(BKNode *n)
   t->scroll = BK_CLAMP(t->scroll, 0, BK_MAX(0, t->nlines - 1));
   int a = -1, b = -1;
   BK_textarea_selection(n, &a, &b);
+  const int caretLine = caret_line_of(t, t->caret);
   const float x0 = (float)(n->x + p);
   for (int line = t->scroll; line < t->nlines; line++) {
     const int y = n->y + p / 2 + (line - t->scroll) * lh;
@@ -1559,13 +1691,13 @@ static void ta_draw(BKNode *n)
       bk_fill(sx, (float)y, sw, (float)lh, bk_theme.selection);
     }
     const BKRect lr = bk_rect(n->x, y, n->w, lh);
-    if (focused && t->ime.len && t->caret >= la && t->caret <= lb) {
+    if (focused && line == caretLine && t->ime.len) {
       draw_caret_line(n, la, lb, x0, &lr, w.text);
     }
     else {
       draw_line_spans(t, la, lb, x0, &lr, w.text);
     }
-    if (focused && t->caret >= la && t->caret <= lb) {
+    if (focused && line == caretLine) {
       const float cx = x0 + ta_width(t, t->text + la, t->caret - la) +
                        ta_ime_caret_offset(t, &t->ime);
       if (t->caret_style) {

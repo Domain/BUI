@@ -81,10 +81,36 @@ int caret(Node textarea) {
     return BK_textarea_caret(requireHandle(textarea, "Textarea.caret", "no textarea node"));
 }
 
-/// Zero-based visual line the caret is on.
+/// Zero-based logical line the caret is on. Soft-wrapped rows do not count.
 int caretLine(Node textarea) {
     return BK_textarea_caret_line(requireHandle(textarea, "Textarea.caretLine",
                                                 "no textarea node"));
+}
+
+/// The 1-based logical line number when visual line `line` begins a logical
+/// line, or 0 when it is a wrapped continuation of the row above.
+int lineNumber(Node textarea, int line) {
+    return BK_textarea_line_number(requireHandle(textarea, "Textarea.lineNumber",
+                                                 "no textarea node"), line);
+}
+
+/// How many logical lines the text has.
+int lineCount(Node textarea) {
+    return BK_textarea_line_count(requireHandle(textarea, "Textarea.lineCount",
+                                                "no textarea node"));
+}
+
+/// Break long lines at the textarea's width (`true`) or keep one visual line
+/// per logical line (`false`).
+void setWrap(Node textarea, bool on) {
+    BK_textarea_set_wrap(requireHandle(textarea, "Textarea.setWrap", "no textarea node"),
+                         on ? 1 : 0);
+}
+
+/// Whether long lines currently wrap at the textarea's width.
+bool wrap(Node textarea) {
+    return BK_textarea_wrap(requireHandle(textarea, "Textarea.wrap",
+                                          "no textarea node")) != 0;
 }
 
 /// Move the caret to byte offset `offset`.

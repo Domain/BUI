@@ -848,6 +848,10 @@ int BK_textarea_replace(BKNode* n, int start, int end, const(char)* text, int le
 const(char)* BK_textarea_text(BKNode* n);
 int BK_textarea_length(BKNode* n);
 int BK_textarea_caret_line(BKNode* n);
+int BK_textarea_line_number(BKNode* n, int visual);
+int BK_textarea_line_count(BKNode* n);
+void BK_textarea_set_wrap(BKNode* n, int on);
+int BK_textarea_wrap(BKNode* n);
 int BK_textarea_caret(BKNode* n);
 void BK_textarea_set_caret(BKNode* n, int offset);
 void BK_textarea_set_caret_style(BKNode* n, int style);
