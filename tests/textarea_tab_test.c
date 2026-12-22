@@ -155,6 +155,62 @@ int main(void)
     BK_node_free(uroot);
   }
 
+  /* -- soft wrap: caret affinity at soft breaks and position on the owning row ---------- */
+  {
+    static const char *long_text =
+      "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp "
+      "qqqq rrrr ssss tttt uuuu vvvv wwww xxxx yyyy zzzz "
+      "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp "
+      "qqqq rrrr ssss tttt uuuu vvvv wwww xxxx yyyy zzzz";
+    BKNode *wroot = BK_node_new("column");
+    BKNode *w = BK_node_new("textarea");
+    BK_set_num(w, "rows", 6);
+    BK_set_num(w, "wrap", 1);
+    BK_set_str(w, "value", long_text);
+    BK_node_add(wroot, w, -1);
+    BKContext *wc = BK_context_new(wroot);
+    BuiRaster *wr = BUI_raster_create(W, H);
+    BK_render(wc, wr, W, H, 1);
+    float wx0, wy0, wh, px, py, ph;
+    BK_textarea_pos(w, 0, &wx0, &wy0, &wh);
+    const int wlen = BK_textarea_length(w);
+    int soft = -1;
+    for (int i = 1; i <= wlen; i++) {
+      BK_textarea_pos(w, i, &px, &py, &ph);
+      if (py > wy0 + 0.5f) {
+        soft = i;
+        break;
+      }
+    }
+    CHECK(soft > 0);
+    /* the glyph at a soft break starts the continuation row, on the same left edge */
+    BK_textarea_pos(w, soft, &px, &py, &ph);
+    CHECK(py > wy0 + 0.5f && py < wy0 + wh * 1.5f);
+    CHECK(px >= wx0 - 0.5f && px <= wx0 + 0.5f);
+    /* Down from Home (want_x 0) moves onto the continuation row and keeps going */
+    BK_focus_node(wc, w);
+    BK_key(wc, "", "Home", 0);
+    BK_key(wc, "", "Down", 0);
+    CHECK(BK_textarea_caret(w) == soft);
+    BK_textarea_pos(w, BK_textarea_caret(w), &px, &py, &ph);
+    const float yrow1 = py;
+    BK_key(wc, "", "Down", 0);
+    CHECK(BK_textarea_caret(w) > soft);
+    BK_textarea_pos(w, BK_textarea_caret(w), &px, &py, &ph);
+    CHECK(py > yrow1 + 0.5f);
+    /* Home from mid continuation row stays on that row's start, and Down advances */
+    BK_textarea_set_caret(w, soft + 1);
+    BK_key(wc, "", "Home", 0);
+    CHECK(BK_textarea_caret(w) == soft);
+    BK_key(wc, "", "Down", 0);
+    CHECK(BK_textarea_caret(w) > soft);
+    BK_textarea_pos(w, BK_textarea_caret(w), &px, &py, &ph);
+    CHECK(py > yrow1 + 0.5f);
+    BK_context_free(wc);
+    BUI_raster_free(wr);
+    BK_node_free(wroot);
+  }
+
   BK_context_free(ctx);
   BUI_raster_free(raster);
   BK_node_free(root);
