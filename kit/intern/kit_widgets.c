@@ -307,7 +307,7 @@ static void stack_draw(BKNode *n)
   }
   if (n->has_radius) {
     bk_roundbox((float)n->x, (float)n->y, (float)n->w, (float)n->h,
-                bk_hpx(n->radius), CNR_ALL, n->color);
+                bk_hpx(n->radius), n->corners, n->color);
   }
   else {
     bk_fill_f((float)n->x, (float)n->y, (float)n->w, (float)n->h, n->color);
@@ -1587,8 +1587,8 @@ static void label_measure(BKNode *n, int *rw, int *rh)
 {
   int iw, ih;
   if (bk_node_image_size(n, &iw, &ih) && !(n->text && n->text[0])) {
-    *rw = iw;
-    *rh = ih;
+    *rw = iw + 2 * n->padding;
+    *rh = ih + 2 * n->padding;
     return;
   }
   const char *s = n->text ? n->text : "";
@@ -1623,7 +1623,7 @@ static void label_draw(BKNode *n)
   if (n->flags & NF_HAS_BG) {
     if (n->has_radius) {
       bk_roundbox((float)r.xmin, (float)r.ymin, (float)bk_rw(&r), (float)bk_rh(&r),
-                  bk_hpx(n->radius), CNR_ALL, n->color);
+                  bk_hpx(n->radius), n->corners, n->color);
     }
     else {
       bk_fill_f((float)r.xmin, (float)r.ymin, (float)bk_rw(&r), (float)bk_rh(&r), n->color);
