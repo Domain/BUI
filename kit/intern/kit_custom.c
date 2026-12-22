@@ -323,7 +323,7 @@ void bk_custom_timer(BKContext *ctx)
     any = true;
   }
   if (ctx->focus && ctx->focus->cls == &bk_cls_textarea &&
-      bk_textarea_next_blink(ctx->focus) > 0.0) { /* redraw the blinking block caret */
+      bk_textarea_blink_due(ctx->focus, now)) { /* the caret's blink phase turned over */
     bk_invalidate(ctx->focus);
     any = true;
   }

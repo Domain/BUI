@@ -46,6 +46,7 @@ typedef struct TAData {
   bool rows_set; /* "rows" was given (the browser look defaults to 2) */
   int caret_style; /* 0: thin bar, 1: solid block (modal editors) */
   double blink_t0; /* when the block caret last moved or the text changed */
+  double blink_seen; /* the blink phase a frame last showed (bk_textarea_blink_due) */
   int blink_caret, blink_len;
   BKImeComp ime; /* the IME composition at the caret */
 } TAData;
@@ -174,6 +175,46 @@ static void ta_ime_draw_underline(const TAData *t, const BKImeComp *c, float x, 
     const float sw = ta_width(t, c->text + c->sel_start, c->sel_end - c->sel_start);
     bk_fill(floorf(sx), y - 2.0f, BK_MIN(sw, clip_w - 2.0f), 2.0f, color);
   }
+}
+
+/* The glyph a block caret covers: the character after the caret in the text,
+ * or the IME preedit character under the composition cursor when one is shown
+ * (the caret sits inside the preedit then). Returns its advance; `*s` is NULL
+ * when there is no character (end of line or end of preedit) and the block is
+ * half an em wide with nothing to redraw inside it. */
+static bool ta_block_caret_glyph(const TAData *t, int line_b, const char **s, int *len,
+                                 float *adv)
+{
+  if (t->ime.len > 0 && (t->ime.cursor < 0 || t->ime.cursor < t->ime.len)) {
+    const int off = t->ime.cursor < 0 ? 0 : t->ime.cursor;
+    int ce = off;
+    BLI_str_cursor_step_utf8(t->ime.text, t->ime.len, &ce, STRCUR_DIR_NEXT, STRCUR_JUMP_NONE, true);
+    if (ce <= off) {
+      ce = off + 1;
+    }
+    if (ce > t->ime.len) {
+      ce = t->ime.len;
+    }
+    *s = t->ime.text + off;
+    *len = ce - off;
+    *adv = BK_MAX(1.0f, floorf(ta_width(t, *s, *len)));
+    return true;
+  }
+  if (t->caret < line_b) {
+    int ce = t->caret;
+    BLI_str_cursor_step_utf8(t->text, t->len, &ce, STRCUR_DIR_NEXT, STRCUR_JUMP_NONE, true);
+    if (ce <= t->caret) {
+      ce = t->caret + 1;
+    }
+    *s = t->text + t->caret;
+    *len = ce - t->caret;
+    *adv = BK_MAX(1.0f, floorf(ta_width(t, *s, *len)));
+    return true;
+  }
+  *s = NULL;
+  *len = 0;
+  *adv = BK_MAX(1.0f, floorf(bk_font_size() * 0.5f));
+  return false;
 }
 
 /* The text as visual lines: one per '\n'-separated line, and for wrap_px > 0 each of those broken
@@ -520,10 +561,23 @@ void BK_textarea_set_ime_enabled(BKNode *n, int enabled)
   if (!t || t->ime_disabled == off) {
     return;
   }
-  t->ime_disabled = off;
-  if (off && t->ime.composing) {
-    bk_ime_comp_set(&t->ime, &(BKImeEvent){"", "", -1, -1, -1});
+  if (off) {
+    /* Commit an active composition before IME is disabled: after that the IME
+     * layer can no longer find this field (bk_ime_comp returns NULL), so the
+     * preedit would be erased instead of inserted as text. */
+    BKContext *ctx = bk_ctx(n);
+    if (ctx && ctx->focus == n) {
+      bk_ime_commit(ctx);
+    }
+    /* Also clear a remaining (e.g. empty) composition: composition-end events
+     * are refused while disabled, so a stale composing flag would swallow
+     * text and Escape once IME is enabled again. */
+    if (t->ime.composing || t->ime.len) {
+      t->ime.composing = false;
+      bk_ime_comp_set(&t->ime, &(BKImeEvent){"", "", -1, -1, -1});
+    }
   }
+  t->ime_disabled = off;
   bk_invalidate(n);
 }
 
@@ -543,9 +597,16 @@ static void ta_blink_sync(TAData *t, double now)
 {
   if (t->blink_t0 <= 0.0 || t->caret != t->blink_caret || t->len != t->blink_len) {
     t->blink_t0 = now;
+    t->blink_seen = -1.0;
     t->blink_caret = t->caret;
     t->blink_len = t->len;
   }
+}
+
+/* The toggle instant of the blink phase at `now`. */
+static double ta_blink_toggle(const TAData *t, double now)
+{
+  return t->blink_t0 + floor((now - t->blink_t0) / TA_CARET_BLINK_S) * TA_CARET_BLINK_S;
 }
 
 bool bk_textarea_caret_visible(BKNode *n)
@@ -556,7 +617,25 @@ bool bk_textarea_caret_visible(BKNode *n)
     return true;
   }
   ta_blink_sync(t, now);
+  t->blink_seen = ta_blink_toggle(t, now); /* the phase this paint shows */
   return (((long)((now - t->blink_t0) / TA_CARET_BLINK_S)) & 1) == 0;
+}
+
+/* Whether the caret's blink phase moved past what was last painted: the
+ * custom timer redraws the textarea only then instead of on every wake. */
+bool bk_textarea_blink_due(BKNode *n, double now)
+{
+  TAData *t = TA(n);
+  if (!t || t->blink_t0 <= 0.0) {
+    return false;
+  }
+  ta_blink_sync(t, now);
+  const double toggle = ta_blink_toggle(t, now);
+  if (toggle == t->blink_seen) {
+    return false;
+  }
+  t->blink_seen = toggle;
+  return true;
 }
 
 double bk_textarea_next_blink(BKNode *n)
@@ -1088,23 +1167,17 @@ void bk_textarea_html_draw(BKNode *n)
                        ta_ime_caret_offset(t, &t->ime);
       if (t->caret_style) {
         if (bk_textarea_caret_visible(n)) {
-          int ce = t->caret;
-          if (t->caret < lb) {
-            BLI_str_cursor_step_utf8(t->text, t->len, &ce, STRCUR_DIR_NEXT, STRCUR_JUMP_NONE, true);
-          }
-          if (ce <= t->caret) {
-            ce = t->caret + 1;
-          }
-          const float cw = BK_MAX(1.0f, floorf(t->caret < lb ? ta_width(t, t->text + t->caret,
-                                                                      ce - t->caret)
-                                                               : bk_font_size() * 0.5f));
+          const char *gs = NULL;
+          int glen = 0;
+          float cw = 0.0f;
+          const bool glyph = ta_block_caret_glyph(t, lb, &gs, &glen, &cw);
           bk_fill(floorf(cx), (float)y, cw, (float)lh, bk_theme.cursor);
-          if (t->caret < lb) {
+          if (glyph) {
             uchar bg[4];
             for (int k = 0; k < 4; k++) {
               bg[k] = (uchar)(fill[k] * 255.0f + 0.5f);
             }
-            ta_draw_run(t, floorf(cx), bk_text_baseline(&lr), t->text + t->caret, ce - t->caret, bg);
+            ta_draw_run(t, floorf(cx), bk_text_baseline(&lr), gs, glen, bg);
           }
         }
       }
@@ -1232,19 +1305,13 @@ static void ta_draw(BKNode *n)
                        ta_ime_caret_offset(t, &t->ime);
       if (t->caret_style) {
         if (bk_textarea_caret_visible(n)) {
-          int ce = t->caret;
-          if (t->caret < lb) {
-            BLI_str_cursor_step_utf8(t->text, t->len, &ce, STRCUR_DIR_NEXT, STRCUR_JUMP_NONE, true);
-          }
-          if (ce <= t->caret) {
-            ce = t->caret + 1;
-          }
-          const float cw = BK_MAX(1.0f, floorf(t->caret < lb ? ta_width(t, t->text + t->caret,
-                                                                      ce - t->caret)
-                                                               : bk_font_size() * 0.5f));
+          const char *gs = NULL;
+          int glen = 0;
+          float cw = 0.0f;
+          const bool glyph = ta_block_caret_glyph(t, lb, &gs, &glen, &cw);
           bk_fill(floorf(cx), (float)y + 1, cw, (float)lh - 2, bk_theme.cursor);
-          if (t->caret < lb) {
-            ta_draw_run(t, floorf(cx), bk_text_baseline(&lr), t->text + t->caret, ce - t->caret, w.inner);
+          if (glyph) {
+            ta_draw_run(t, floorf(cx), bk_text_baseline(&lr), gs, glen, w.inner);
           }
         }
       }
