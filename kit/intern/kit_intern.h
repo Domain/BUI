@@ -759,8 +759,16 @@ void bk_undo_record(BKNode *n, int kind);
  * Consecutive edits inside the text the last burst inserted fold into that
  * burst's entry, so a word typed and backspaced is still one undo step while
  * a large file never keeps whole-text snapshots on the stack. */
-void bk_undo_record_text(BKNode *n, int off, const char *oldText, int oldLen,
+bool bk_undo_record_text(BKNode *n, int off, const char *oldText, int oldLen,
                          const char *newText, int newLen);
+/* The same for a host-driven edit (BK_textarea_replace): records even outside
+ * input dispatch, as its own undo step. Returns false when history refuses it
+ * (undo replay, popup, detached). */
+bool bk_undo_record_text_force(BKNode *n, int off, const char *oldText, int oldLen,
+                               const char *newText, int newLen);
+/* A text change that recorded no delta moved the offsets stored deltas refer
+ * to: drop this node's delta entries (kind 4) so they are never replayed. */
+void bk_undo_forget_text_deltas(BKNode *n);
 void bk_anim_start(BKNode *n);
 BKNode *bk_next_editable(BKNode *from, int dir);
 void bk_event(BKNode *n, int kind, int mods, const BKEvent *e);

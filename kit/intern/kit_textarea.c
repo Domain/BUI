@@ -37,6 +37,7 @@ typedef struct TAData {
   bool grow;     /* "grow": wraps at the width, and is sized by its lines (field-sizing: content) */
   bool nowrap;   /* "wrap" 0: the browser look's wrap="off", one visual line per line */
   int wrapped_px, wrapped_h; /* the wrap width (0: none) and node height the lines were made for */
+  float wrapped_scale;       /* the node font scale the lines were measured at */
   bool bar_drag;            /* the scrollbar's thumb is being dragged */
   float pad[4];             /* CSS padding (top, right, bottom, left, CSS px) of a growing field */
   float max_h;              /* CSS max-height in CSS px of a growing field (0: none) */
@@ -305,6 +306,7 @@ static void ta_reindex(BKNode *n)
   const int wrap = ta_wrap_px(n, n->w);
   t->wrapped_px = wrap;
   t->wrapped_h = n->h;
+  t->wrapped_scale = n->font_scale;
   t->nlines = ta_split(n, t, wrap, true);
   if (wrap > 0 && n->h > 0 && t->nlines > visible_lines(n)) {
     /* the scroller takes its width from the text */
@@ -317,7 +319,8 @@ static TAData *ta_sync(const BKNode *n)
 {
   TAData *t = TAR(n);
   const int wrap = ta_wrap_px(n, n->w);
-  if (wrap != t->wrapped_px || (wrap > 0 && t->wrapped_h != n->h)) {
+  if (wrap != t->wrapped_px ||
+      (wrap > 0 && (t->wrapped_h != n->h || t->wrapped_scale != n->font_scale))) {
     ta_reindex((BKNode *)n);
   }
   return t;
@@ -384,10 +387,24 @@ static void ta_emit_change(BKNode *n)
   bk_emit(n, BK_EV_CHANGE, NULL, TAR(n)->caret, 0);
 }
 
+/* Whether `p` points into this textarea's own buffer (a borrowed slice). */
+static bool ta_owns_ptr(const TAData *t, const char *p)
+{
+  const uintptr_t base = (uintptr_t)t->text;
+  const uintptr_t at = (uintptr_t)p;
+  return at >= base && at <= base + (uintptr_t)t->len;
+}
+
 static void ta_insert_raw_len(TAData *t, int off, const char *s, int n)
 {
   if (n <= 0) {
     return;
+  }
+  char *own = NULL;
+  if (ta_owns_ptr(t, s)) { /* the buffer moves below: copy the source first */
+    own = (char *)malloc((size_t)n);
+    memcpy(own, s, (size_t)n);
+    s = own;
   }
   if (t->len + n + 1 > t->cap) {
     t->cap = t->len + n + 64;
@@ -396,6 +413,7 @@ static void ta_insert_raw_len(TAData *t, int off, const char *s, int n)
   off = BK_CLAMP(off, 0, t->len);
   memmove(t->text + off + n, t->text + off, (size_t)(t->len - off + 1));
   memcpy(t->text + off, s, (size_t)n);
+  free(own);
   t->len += n;
   /* keep spans attached to their text */
   for (int i = 0; i < t->nspans; i++) {
@@ -536,6 +554,9 @@ void BK_textarea_insert(BKNode *n, int off, const char *text)
   }
   t->anchor = -1;
   ta_reindex_edit(n, off, 0, len);
+  if (len > 0) {
+    bk_undo_forget_text_deltas(n); /* not recorded: old delta offsets no longer hold */
+  }
   bk_invalidate(n);
 }
 
@@ -550,6 +571,9 @@ void BK_textarea_delete(BKNode *n, int a, int b)
   }
   t->anchor = -1;
   ta_reindex_edit(n, a, b - a, 0);
+  if (b > a) {
+    bk_undo_forget_text_deltas(n); /* not recorded: old delta offsets no longer hold */
+  }
   bk_invalidate(n);
 }
 
@@ -568,19 +592,33 @@ int BK_textarea_replace(BKNode *n, int start, int end, const char *text, int len
   if (len < 0) {
     len = (int)strlen(text);
   }
+  if (len > 0 && memchr(text, '\0', (size_t)len) != NULL) {
+    return 0; /* NUL-terminated UTF-8 buffer: an embedded NUL cannot be stored or replayed */
+  }
   if (end == start && len == 0) {
     return 0;
   }
   if (end - start == len && len > 0 && memcmp(t->text + start, text, (size_t)len) == 0) {
     return 0;
   }
-  bk_undo_record_text(n, start, t->text + start, end - start, text, len);
+  char *own = NULL;
+  if (len > 0 && ta_owns_ptr(t, text)) { /* snapshot before deletion moves the buffer */
+    own = (char *)malloc((size_t)len);
+    if (!own) {
+      return 0;
+    }
+    memcpy(own, text, (size_t)len);
+    text = own;
+  }
+  const bool recorded = bk_undo_record_text_force(n, start, t->text + start, end - start,
+                                                  text, len);
   if (end > start) {
     ta_delete_raw(t, start, end);
   }
   if (len > 0) {
     ta_insert_raw_len(t, start, text, len);
   }
+  free(own);
   if (t->caret >= end) {
     t->caret += len - (end - start);
   }
@@ -589,9 +627,23 @@ int BK_textarea_replace(BKNode *n, int start, int end, const char *text, int len
   }
   t->anchor = -1;
   ta_reindex_edit(n, start, end - start, len);
+  if (!recorded) {
+    bk_undo_forget_text_deltas(n); /* changed without an entry: stale deltas must not replay */
+  }
   bk_invalidate(n);
   bk_emit(n, BK_EV_CHANGE, NULL, t->caret, 0);
   return 1;
+}
+
+/* The start of the UTF-8 character holding byte `at`: the caret never rests
+ * on a continuation byte after replaying a delta. */
+static int utf8_char_start(const TAData *t, int at)
+{
+  at = BK_CLAMP(at, 0, t->len);
+  while (at > 0 && at < t->len && ((uchar)t->text[at] & 0xC0) == 0x80) {
+    at--;
+  }
+  return at;
 }
 
 void bk_textarea_replace_raw(BKNode *n, int off, const char *from, const char *to)
@@ -610,7 +662,7 @@ void bk_textarea_replace_raw(BKNode *n, int off, const char *from, const char *t
   if (toLen > 0) {
     ta_insert_raw_len(t, off, to, toLen);
   }
-  t->caret = BK_CLAMP(off + toLen, 0, t->len);
+  t->caret = utf8_char_start(t, off + toLen);
   t->anchor = -1;
   ta_reindex_edit(n, off, cut, toLen);
   bk_invalidate(n);
@@ -707,6 +759,15 @@ int bk_textarea_set_text(BKNode *n, const char *s)
 {
   TAData *t = TA(n);
   const char *next = s ? s : "";
+  char *own = NULL;
+  if (s && ta_owns_ptr(t, next)) { /* the setter reads the buffer while editing it */
+    const size_t len = strlen(next);
+    own = (char *)malloc(len + 1);
+    if (own) {
+      memcpy(own, next, len + 1);
+      next = own;
+    }
+  }
   const int nextLen = (int)strlen(next);
   int p = 0;
   while (p < t->len && p < nextLen && t->text[p] == next[p]) {
@@ -720,14 +781,18 @@ int bk_textarea_set_text(BKNode *n, const char *s)
   const int oldMid = t->len - p - q;
   const int newMid = nextLen - p - q;
   if (oldMid > 0 || newMid > 0) {
-    bk_undo_record_text(n, p, t->text + p, oldMid, next + p, newMid);
+    const bool recorded = bk_undo_record_text(n, p, t->text + p, oldMid, next + p, newMid);
     if (oldMid > 0) {
       ta_delete_raw(t, p, p + oldMid);
     }
     if (newMid > 0) {
       ta_insert_raw_len(t, p, next + p, newMid);
     }
+    if (!recorded) {
+      bk_undo_forget_text_deltas(n); /* changed without an entry: stale deltas must not replay */
+    }
   }
+  free(own);
   t->nspans = 0;
   t->caret = BK_MIN(t->caret, t->len);
   t->anchor = -1;

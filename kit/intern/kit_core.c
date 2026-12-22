@@ -4185,22 +4185,32 @@ void bk_undo_record(BKNode *n, int kind)
   ctx->undo_pos = ctx->nundo;
 }
 
-void bk_undo_record_text(BKNode *n, int off, const char *oldText, int oldLen,
-                         const char *newText, int newLen)
+static bool undo_record_text(BKNode *n, int off, const char *oldText, int oldLen,
+                             const char *newText, int newLen, bool force)
 {
   BKContext *ctx = bk_ctx(n);
-  if (!ctx || !ctx->in_input || ctx->in_undo) {
-    return;
+  if (!ctx || ctx->in_undo || (!ctx->in_input && !force)) {
+    return false;
   }
   if (oldLen == 0 && newLen == 0) {
-    return;
+    return true;
   }
   for (const BKNode *p = n; p; p = p->parent) {
     if (p->cls->flags & CLS_POPUP) {
-      return;
+      return false;
     }
   }
-  if (ctx->undo_pos > 0) {
+  /* A new edit starts from the active position: drop the redo tail first, so
+   * the merge below never folds into an entry hidden under a redo branch (and
+   * a cancelled burst leaves no cleared slot in active history). */
+  for (int i = ctx->undo_pos; i < ctx->nundo; i++) {
+    undo_entry_free(&ctx->undo[i]);
+  }
+  ctx->nundo = ctx->undo_pos;
+  if (!ctx->in_input) {
+    ctx->interaction++; /* each host-driven edit is its own undo step */
+  }
+  if (ctx->in_input && ctx->undo_pos > 0) {
     BKUndo *top = &ctx->undo[ctx->undo_pos - 1];
     const int span = 24; /* a typing burst is one step */
     const int newCur = top->t[1] ? (int)strlen(top->t[1]) : 0;
@@ -4228,13 +4238,9 @@ void bk_undo_record_text(BKNode *n, int off, const char *oldText, int oldLen,
         ctx->nundo--;
         ctx->undo_pos = ctx->nundo;
       }
-      return;
+      return true;
     }
   }
-  for (int i = ctx->undo_pos; i < ctx->nundo; i++) {
-    undo_entry_free(&ctx->undo[i]); /* drop the redo tail */
-  }
-  ctx->nundo = ctx->undo_pos;
   if (ctx->nundo == BK_MAX_UNDO) {
     undo_entry_free(&ctx->undo[0]);
     memmove(ctx->undo, ctx->undo + 1, sizeof(BKUndo) * (BK_MAX_UNDO - 1));
@@ -4258,6 +4264,46 @@ void bk_undo_record_text(BKNode *n, int off, const char *oldText, int oldLen,
   }
   u->t[1][newLen] = 0;
   ctx->undo_pos = ctx->nundo;
+  return true;
+}
+
+void bk_undo_record_text(BKNode *n, int off, const char *oldText, int oldLen,
+                         const char *newText, int newLen)
+{
+  (void)undo_record_text(n, off, oldText, oldLen, newText, newLen, false);
+}
+
+bool bk_undo_record_text_force(BKNode *n, int off, const char *oldText, int oldLen,
+                               const char *newText, int newLen)
+{
+  return undo_record_text(n, off, oldText, oldLen, newText, newLen, true);
+}
+
+void bk_undo_forget_text_deltas(BKNode *n)
+{
+  BKContext *ctx = bk_ctx(n);
+  if (!ctx || ctx->in_undo) {
+    return;
+  }
+  int w = 0;
+  const int pos = ctx->undo_pos;
+  int new_pos = pos;
+  for (int i = 0; i < ctx->nundo; i++) {
+    if (ctx->undo[i].kind == 4 && ctx->undo[i].node == n) {
+      undo_entry_free(&ctx->undo[i]);
+      if (i < pos) {
+        new_pos--;
+      }
+      continue;
+    }
+    if (w != i) {
+      ctx->undo[w] = ctx->undo[i];
+      memset(&ctx->undo[i], 0, sizeof(BKUndo));
+    }
+    w++;
+  }
+  ctx->nundo = w;
+  ctx->undo_pos = BK_MIN(new_pos, w);
 }
 
 static void undo_capture(BKUndo *u, int slot)

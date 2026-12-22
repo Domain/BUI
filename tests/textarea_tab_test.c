@@ -97,7 +97,63 @@ int main(void)
   CHECK(BK_textarea_caret(area) == 1);
   BK_textarea_set_tab_size(area, 8);
   BK_key(ctx, "", "Down", 0);
-  CHECK(BK_textarea_caret(area) >= 4); /* after the second line's tab, not inside it */
+  CHECK(BK_textarea_caret(area) == 4); /* after the second line's tab, not inside it */
+
+  /* -- delta undo: host replacements, aliasing and non-recorded edits ------------------- */
+  {
+    BKNode *uroot = BK_node_new("column");
+    BKNode *u = BK_node_new("textarea");
+    BK_node_add(uroot, u, -1);
+    BKContext *uc = BK_context_new(uroot);
+    int redo = 0;
+    BK_set_str(u, "value", "abc");
+    CHECK(BK_undo_depth(uc, &redo) == 0);
+    CHECK(BK_textarea_replace(u, 0, 1, "Z", 1) == 1);
+    CHECK(strcmp(BK_textarea_text(u), "Zbc") == 0);
+    CHECK(BK_undo_depth(uc, &redo) == 1); /* recorded outside input dispatch */
+    CHECK(BK_undo(uc) == 1 && strcmp(BK_textarea_text(u), "abc") == 0);
+    CHECK(BK_redo(uc) == 1 && strcmp(BK_textarea_text(u), "Zbc") == 0);
+    /* two host-driven replacements are two undo steps */
+    CHECK(BK_textarea_replace(u, 3, 3, "1", 1) == 1);
+    CHECK(BK_textarea_replace(u, 4, 4, "2", 1) == 1);
+    CHECK(strcmp(BK_textarea_text(u), "Zbc12") == 0);
+    CHECK(BK_undo(uc) == 1 && strcmp(BK_textarea_text(u), "Zbc1") == 0);
+    /* a replacement input borrowing the textarea buffer is snapshotted first */
+    BK_set_str(u, "value", "abcdef");
+    CHECK(BK_textarea_replace(u, 0, 1, BK_textarea_text(u) + 2, 2) == 1);
+    CHECK(strcmp(BK_textarea_text(u), "cdbcdef") == 0);
+    /* embedded NUL bytes are refused and leave the text alone */
+    CHECK(BK_textarea_replace(u, 0, 0, "A\0B", 3) == 0);
+    CHECK(strcmp(BK_textarea_text(u), "cdbcdef") == 0);
+    /* a non-recorded programmatic insert drops stale deltas rather than replaying them */
+    BK_set_str(u, "value", "abc");
+    CHECK(BK_textarea_replace(u, 0, 0, "X", 1) == 1);
+    BK_textarea_insert(u, 0, "z");
+    CHECK(strcmp(BK_textarea_text(u), "zXabc") == 0);
+    CHECK(BK_undo_depth(uc, &redo) == 0);
+    CHECK(BK_undo(uc) == 0 && strcmp(BK_textarea_text(u), "zXabc") == 0);
+    /* cancelling a burst while a redo tail exists leaves valid history */
+    BKNode *vroot = BK_node_new("column");
+    BKNode *v = BK_node_new("textarea");
+    BK_node_add(vroot, v, -1);
+    BKContext *vc = BK_context_new(vroot);
+    BK_set_str(v, "value", "abc");
+    BK_focus_node(vc, v);
+    BK_textarea_set_caret(v, 3);
+    BK_key(vc, "X", "X", 0);
+    BK_key(vc, "", "Home", 0);
+    BK_key(vc, "Y", "Y", 0);
+    CHECK(strcmp(BK_textarea_text(v), "YabcX") == 0);
+    CHECK(BK_undo(vc) == 1 && strcmp(BK_textarea_text(v), "abcX") == 0);
+    BK_textarea_set_caret(v, 4);
+    BK_key(vc, "", "BackSpace", 0); /* cancels the recorded X, with Y in the redo tail */
+    CHECK(strcmp(BK_textarea_text(v), "abc") == 0);
+    CHECK(BK_undo(vc) == 0 && strcmp(BK_textarea_text(v), "abc") == 0);
+    BK_context_free(vc);
+    BK_node_free(vroot);
+    BK_context_free(uc);
+    BK_node_free(uroot);
+  }
 
   BK_context_free(ctx);
   BUI_raster_free(raster);

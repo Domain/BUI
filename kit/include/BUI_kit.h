@@ -880,7 +880,8 @@ BKContext *BK_node_context(const BKNode *node);
 void BK_textarea_insert(BKNode *n, int offset, const char *text);
 void BK_textarea_delete(BKNode *n, int start, int end);
 /* Replace [start, end) with `len` bytes of `text` as one undo step (a delta,
- * not a whole-text snapshot) and report the change. Returns 1 if it changed. */
+ * not a whole-text snapshot) and report the change. Returns 1 if it changed.
+ * `text` may borrow the textarea's buffer; embedded NUL bytes are refused (0). */
 int BK_textarea_replace(BKNode *n, int start, int end, const char *text, int len);
 /* The text buffer and its byte length without copying. The pointer stays
  * valid until the next edit; the text is UTF-8 and NUL-terminated. */
