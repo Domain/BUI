@@ -24,17 +24,23 @@ enum { W = 320, H = 260 };
 static BKContext *g_ctx;
 static BuiRaster *g_raster;
 static int g_take_keys = 0;
+static BKNode *g_free_on_view;
+static int g_freed_on_view;
 
 /* A raw-key binding that acts on the key (Tk bind, a host shortcut). */
 static void host_emit(void *data, BKNode *node, int kind, void *ref, double a, double b)
 {
   (void)data;
-  (void)node;
   (void)ref;
   (void)a;
   (void)b;
   if (kind == BK_EV_KEY && g_take_keys) {
     BK_key_taken(g_ctx);
+  }
+  if (kind == BK_EV_VIEW && node == g_free_on_view) { /* a view listener removes the field */
+    g_free_on_view = NULL;
+    g_freed_on_view = 1;
+    BK_node_free(node);
   }
 }
 
@@ -209,6 +215,24 @@ int main(void)
   BK_key(g_ctx, "", "Escape", 0); /* Escape belongs to the editor, not a stale IME composition */
   CHECK(strcmp(BK_get_str(area, "value"), "base\xE3\x81\x8Bx") == 0);
 
+  /* -- a direct commit is its own undo group, apart from the typing around it ----------- */
+  BK_set_str(area, "value", "base");
+  BK_textarea_set_ime_enabled(area, 1);
+  click(area, 50);
+  BK_textarea_set_caret(area, 4);
+  BK_key(g_ctx, "x", "x", 0);
+  CHECK(strcmp(BK_get_str(area, "value"), "basex") == 0);
+  ime(BK_IME_COMPOSITION_START, "", "", -1, -1, -1);
+  ime(BK_IME_COMPOSITION, "", "\xE3\x81\x8B", 3, -1, -1); /* "か" */
+  BK_textarea_set_ime_enabled(area, 0);
+  CHECK(strcmp(BK_get_str(area, "value"), "basex\xE3\x81\x8B") == 0);
+  CHECK(BK_undo(g_ctx) == 1);
+  CHECK(strcmp(BK_get_str(area, "value"), "basex") == 0); /* not merged into the typing */
+  CHECK(BK_redo(g_ctx) == 1);
+  CHECK(strcmp(BK_get_str(area, "value"), "basex\xE3\x81\x8B") == 0);
+  ime(BK_IME_COMPOSITION_START, "", "", -1, -1, -1); /* leave nothing composing */
+  BK_textarea_set_ime_enabled(area, 0);
+
   /* -- a raw-key binding that takes the key cannot swallow the disable commit ------------- */
   BK_set_str(area, "value", "base");
   BK_textarea_set_ime_enabled(area, 1);
@@ -244,6 +268,20 @@ int main(void)
   BK_ime_state(g_ctx, &s);
   CHECK(!s.restart);
   CHECK(BK_ime_state(g_ctx, &s) == 0); /* consumed once: no repeated end */
+
+  /* -- a view listener that frees the field during the disable commit ---------------------- */
+  BK_set_str(area, "value", "base");
+  BK_textarea_set_ime_enabled(area, 1);
+  click(area, 50);
+  BK_textarea_set_caret(area, 4);
+  BK_set_num(area, "viewevents", 1);
+  draw(); /* the current view fractions are the baseline */
+  ime(BK_IME_COMPOSITION_START, "", "", -1, -1, -1);
+  ime(BK_IME_COMPOSITION, "", "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl", 23, -1, -1);
+  g_free_on_view = area;
+  g_freed_on_view = 0;
+  BK_textarea_set_ime_enabled(area, 0); /* commit, then the view notification frees the field */
+  CHECK(g_freed_on_view == 1);
 
   BUI_raster_free(g_raster);
   BK_context_free(g_ctx);

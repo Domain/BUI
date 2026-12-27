@@ -900,7 +900,7 @@ void bk_begin_edit(BKNode *n, const char *text, bool select_all)
     bk_ime_commit(ctx); /* another field takes over: the composition stays in this one */
     BKNode *f = ctx->focus;
     ctx->focus = NULL;
-    if (f->cls->finish_edit) {
+    if (f && f->cls->finish_edit) { /* a change listener may have freed the old field */
       f->cls->finish_edit(f, true);
     }
   }
@@ -4153,7 +4153,7 @@ void bk_undo_record(BKNode *n, int kind)
   }
   if (ctx->undo_pos > 0) {
     const BKUndo *top = &ctx->undo[ctx->undo_pos - 1];
-    const int span = kind == 1 ? 24 : 0; /* a typing burst is one step */
+    const int span = kind == 1 ? BK_UNDO_BURST_SPAN : 0; /* a typing burst is one step */
     if (top->node == n && ctx->interaction - top->interaction <= span) {
       return; /* same interaction: keep the first "before" */
     }

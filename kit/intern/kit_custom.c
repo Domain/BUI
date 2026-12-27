@@ -300,8 +300,15 @@ void bk_ctx_arm_timer(BKContext *ctx)
     return; /* an earlier timer is pending: it re-arms for this one */
   }
   ctx->custom_timer_due = due;
-  const int ms = (int)ceil((due - bk_time()) * 1000.0);
-  ctx->host.schedule(ctx->host.data, ms > 0 ? ms : 0, BK_TIMER_CUSTOM);
+  double delay = (due - bk_time()) * 1000.0;
+  if (delay < 0.0) {
+    delay = 0.0;
+  }
+  else if (delay > 2147483647.0) {
+    delay = 2147483647.0; /* an int delay cannot hold more */
+  }
+  const int ms = (int)ceil(delay);
+  ctx->host.schedule(ctx->host.data, ms, BK_TIMER_CUSTOM);
 }
 
 void bk_custom_timer(BKContext *ctx)

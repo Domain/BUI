@@ -158,9 +158,7 @@ void bk_ime_commit(BKContext *ctx)
   if (c && c->composing && c->len > 0) {
     char *s = (char *)malloc((size_t)c->len + 1);
     if (!s) {
-      c->composing = false;
-      bk_ime_comp_set(c, &(BKImeEvent){"", "", -1, -1, -1});
-      return;
+      return; /* keep the composition: the preedit is not lost */
     }
     memcpy(s, c->text, (size_t)c->len + 1);
     c->composing = false;

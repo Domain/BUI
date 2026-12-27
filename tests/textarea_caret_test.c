@@ -97,6 +97,13 @@ int main(void)
   BK_textarea_set_caret_blink_interval(area, 0.0);
   CHECK(BK_textarea_caret_blink_interval(area) >= 0.05);
   BK_textarea_set_caret_blink_interval(area, 0.25);
+  BK_textarea_set_caret_blink_interval(area, INFINITY);
+  CHECK(fabs(BK_textarea_caret_blink_interval(area) - 0.25) < 1e-9);
+  BK_textarea_set_caret_blink_interval(area, NAN);
+  CHECK(fabs(BK_textarea_caret_blink_interval(area) - 0.25) < 1e-9);
+  BK_textarea_set_caret_blink_interval(area, 1e9);
+  CHECK(BK_textarea_caret_blink_interval(area) <= 3600.0);
+  BK_textarea_set_caret_blink_interval(area, 0.25);
 
   /* blink off again: the timer stops being re-armed */
   BK_textarea_set_caret_blink(area, 0);
@@ -112,6 +119,25 @@ int main(void)
   CHECK(BK_textarea_caret_style(area) == 1);
   BK_textarea_set_caret_style(area, 0);
   CHECK(BK_textarea_caret_style(area) == 0);
+
+  /* selection: Blender paints the caret during a selection, the browser hides it */
+  BK_textarea_set_caret_blink(area, 1);
+  BK_textarea_set_caret_blink_interval(area, 0.25);
+  BK_set_str(area, "value", "ab");
+  click(area, 50);
+  BK_textarea_set_selection(area, 0, 2);
+  g_sched_calls = 0;
+  BK_timer(g_ctx, -1); /* Blender's field keeps blinking during a selection */
+  CHECK(g_sched_calls == 1);
+  BK_set_num(area, "html", 1);
+  BK_textarea_set_selection(area, 0, 2);
+  g_sched_calls = 0;
+  BK_timer(g_ctx, -1); /* the browser hides the caret: no blink wakeups */
+  CHECK(g_sched_calls == 0);
+  BK_textarea_set_caret(area, 1);
+  g_sched_calls = 0;
+  BK_timer(g_ctx, -1);
+  CHECK(g_sched_calls == 1);
 
   BUI_raster_free(g_raster);
   BK_context_free(g_ctx);

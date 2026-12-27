@@ -757,6 +757,9 @@ void bk_ctx_arm_timer(BKContext *ctx);
 bool bk_animations_enabled(void); /* BK_set_animations: off = reduced motion */
 void bk_update_cursor(BKContext *ctx);
 
+/* Text edits within this many interactions form one typing undo group; a
+ * commit that must stand alone steps the interaction counter past it. */
+#define BK_UNDO_BURST_SPAN 24
 void bk_undo_record(BKNode *n, int kind);
 void bk_anim_start(BKNode *n);
 BKNode *bk_next_editable(BKNode *from, int dir);
