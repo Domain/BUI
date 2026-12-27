@@ -92,6 +92,7 @@ static void menu_popup_clip(BKNode *p, int *h);
 static void menu_fit_height(BKNode *p, int y, int win_h, int *h);
 static int menu_min_height(BKNode *p);
 static int menu_content_height(BKNode *n);
+static int menu_arrow_band(void);
 static void menu_ensure_hot(BKNode *n);
 
 typedef struct MenuData {
@@ -113,6 +114,7 @@ typedef struct MenuData {
   bool sb_drag;    /* the thumb is held */
   bool sb_track_press; /* the track was pressed, not the thumb */
   bool sb_hot;     /* the pointer is over the scrollbar */
+  bool arrow_press; /* the press started on a clip arrow: its release picks no row */
   int sb_grab;     /* pointer offset from the thumb's top while held */
   float wheel_frac; /* sub-pixel wheel distance kept between events */
 } MenuData;
@@ -241,6 +243,7 @@ static void menu_popup_clip(BKNode *p, int *h)
     m->sb_drag = false;
     m->sb_track_press = false;
     m->sb_hot = false;
+    m->arrow_press = false;
     m->fresh = true;
   }
 }
@@ -338,10 +341,12 @@ static int menu_content_height(BKNode *n)
   return h;
 }
 
-/* At least one row, with its padding and title. */
+/* At least one row, with its padding and title. A scrolled menu shows an arrow
+ * band at each clipped end, so both bands are reserved: when the view reaches
+ * the bottom and both arrows show, a row still fits between them. */
 static int menu_min_height(BKNode *n)
 {
-  return 2 * menu_pad_blender() + menu_title_h(n) + menu_row_h(n);
+  return 2 * menu_pad_blender() + menu_title_h(n) + 2 * menu_arrow_band() + menu_row_h(n);
 }
 
 /* Blender clips a menu taller than the window and draws a scroll arrow at each
@@ -448,8 +453,10 @@ bool bk_menu_scroll_tick(BKContext *ctx)
       continue;
     }
     m->scroll_next = 0.0;
-    if (m->arrow_hot == 0 || !menu_scroll_arrows(p)) {
-      m->arrow_hot = 0;
+    if (m->arrow_hot == 0 || !menu_scroll_arrows(p) ||
+        menu_arrow_at(p, ctx->pointer_x, ctx->pointer_y) != m->arrow_hot)
+    {
+      m->arrow_hot = 0; /* the pointer left the arrow without a move reaching it */
       continue;
     }
     if (target) {
@@ -940,6 +947,18 @@ static void menu_arrow_hover(BKNode *n, int x, int y)
   }
 }
 
+static int menu_leave(BKNode *n)
+{
+  MenuData *m = MENU(n);
+  if (!m) {
+    return 0;
+  }
+  const bool active = m->arrow_hot != 0 || m->scroll_next > 0.0;
+  m->arrow_hot = 0;
+  m->scroll_next = 0.0;
+  return active ? 1 : 0;
+}
+
 static int menu_move(BKNode *n, BKEvent *e)
 {
   MenuData *m = MENU(n);
@@ -1003,6 +1022,7 @@ static int menu_press(BKNode *n, BKEvent *e)
     menu_scroll_to(n, n->scroll + (sb == 2 ? -page : page));
     return 1;
   }
+  m->arrow_press = menu_arrow_at(n, e->x, e->y) != 0; /* an arrow press only scrolls */
   menu_arrow_hover(n, e->x, e->y); /* a press on an arrow band is no row */
   return 1;
 }
@@ -1017,6 +1037,10 @@ static int menu_release(BKNode *n, BKEvent *e)
   if (m->sb_track_press) {
     m->sb_track_press = false;
     return 1; /* the press began on the track, wherever it ended */
+  }
+  if (m->arrow_press) {
+    m->arrow_press = false;
+    return 1; /* the press began on a clip arrow, even if scrolling hid it */
   }
   if (menu_sb_hit(n, e->x, e->y)) {
     return 1; /* a scrollbar click, not a row */
@@ -1339,6 +1363,7 @@ void bk_menu_on_open(BKNode *menu)
     MENU(menu)->fresh = false;
     MENU(menu)->arrow_hot = 0;
     MENU(menu)->scroll_next = 0.0;
+    MENU(menu)->arrow_press = false;
   }
 }
 
@@ -1348,6 +1373,7 @@ void bk_menu_on_close(BKNode *menu)
     MENU(menu)->fresh = false;
     MENU(menu)->arrow_hot = 0;
     MENU(menu)->scroll_next = 0.0;
+    MENU(menu)->arrow_press = false;
   }
 }
 
@@ -1438,6 +1464,7 @@ const BKClass bk_cls_menu = {.name = "menu", .a11y_role = BK_ROLE_MENU,
                              .press = menu_press,
                              .release = menu_release,
                              .move = menu_move,
+                             .leave = menu_leave,
                              .drag = menu_drag,
                              .wheel = menu_wheel,
                              .key = menu_key,

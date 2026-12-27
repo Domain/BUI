@@ -2205,7 +2205,8 @@ static PyObject *kit_set_menu_wheel_rows(PyObject *m, PyObject *arg)
   if (rows == -1 && PyErr_Occurred()) {
     return NULL;
   }
-  BK_set_menu_wheel_rows(rows > INT_MAX ? INT_MAX : (int)rows);
+  const long clamped = rows > INT_MAX ? INT_MAX : (rows < INT_MIN ? INT_MIN : rows);
+  BK_set_menu_wheel_rows((int)clamped);
   Py_RETURN_NONE;
 }
 

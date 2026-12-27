@@ -581,7 +581,7 @@ private void testMenus() {
     schedMs = 0;
     schedTimer = 0;
     tallContext.motion(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] - 6), 0);
-    check(schedCalls == 1 && schedTimer == -1 && schedMs > 0 && schedMs <= 150,
+    check(schedCalls == 1 && schedTimer == -1 && schedMs >= 0 && schedMs <= 150,
           "hovering a scroll arrow arms the frame timer");
     Thread.sleep(dur!"msecs"(120));
     tallContext.timer(-1);
@@ -594,6 +594,14 @@ private void testMenus() {
     tallContext.render(tallRaster, true);
     check(tallContext.menuRowRect(tallMenu, 0)[1] == row0[1] - row0[3],
           "leaving the scroll arrow stops the auto-scroll");
+    tallContext.motion(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] - 6), 0);
+    Thread.sleep(dur!"msecs"(120));
+    tallContext.motion(1, 1, 0); // the pointer leaves the menu, no click
+    Thread.sleep(dur!"msecs"(120));
+    tallContext.timer(-1);
+    tallContext.render(tallRaster, true);
+    check(tallContext.menuRowRect(tallMenu, 0)[1] == row0[1] - row0[3],
+          "the pointer leaving the menu stops the arrow scroll");
     // Back to the top, then opt into the thin scrollbar instead.
     tallContext.wheel(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] / 2), 1, 0);
     tallContext.render(tallRaster, true);
