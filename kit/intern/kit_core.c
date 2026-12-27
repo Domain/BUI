@@ -3363,12 +3363,31 @@ static BKNode *pointer_target(BKContext *ctx, int x, int y)
   return BK_IS_CUSTOM(ctx->grab) ? ctx->grab : (ctx->modal ? NULL : hit_all(ctx, x, y));
 }
 
+/* Wheel events close in time are one gesture (a touchpad's frames, the notches of one scroll);
+ * a pause starts a new one. Each gesture is a fresh undo interaction so two scrolls that both
+ * rewrite a widget from a wheel callback are separate undo steps, while the frames of one scroll
+ * coalesce. Touches carry their own phase and are not regrouped here. */
+#define WHEEL_GESTURE_GAP_S 0.3
+static void wheel_gesture_start(BKContext *ctx)
+{
+  if (ctx->scroll_phase != 0 && ctx->scroll_phase != BK_SCROLL_WHEEL) {
+    return; /* a touch drag/fling/end already belongs to its contact's gesture */
+  }
+  const double now = bk_time();
+  if (!ctx->wheel_active || now - ctx->wheel_t > WHEEL_GESTURE_GAP_S) {
+    ctx->interaction++;
+    ctx->wheel_active = 1;
+  }
+  ctx->wheel_t = now;
+}
+
 /* `px`: the exact distance in pixels (BK_scroll_px; same sign as `delta`), 0 for a plain wheel step.
  * Scroll containers and raw events use it, other widgets keep the step. `horizontal`: a sideways
  * wheel or swipe, sent on as Shift + wheel to the widgets; the region only scrolls vertically, so
  * it never moves it (Blender's View2D pans a region locked in x only in y). */
 static int in_BK_wheel(BKContext *ctx, int x, int y, int delta, float px, int mods, bool horizontal)
 {
+  wheel_gesture_start(ctx);
   hide_tooltip(ctx);
   BKNode *target = bk_wheel_target(ctx, x, y);
   for (BKNode *n = target; n; n = n->parent) {
@@ -3915,6 +3934,7 @@ void BK_key_taken(BKContext *ctx)
 
 int BK_scroll(BKContext *ctx, int x, int y, float dx, float dy, int mods)
 {
+  wheel_gesture_start(ctx);
   BKNode *t = pointer_target(ctx, x, y);
   if (BK_IS_CUSTOM(t) && NODE_ENABLED(t)) {
     if (dx == 0.0f && dy == 0.0f) {
@@ -3998,6 +4018,7 @@ int BK_rotate(BKContext *ctx, int x, int y, float degrees, int mods)
 
 int BK_scroll_px(BKContext *ctx, int x, int y, float dx, float dy, int mods)
 {
+  wheel_gesture_start(ctx);
   const float notch = 2.0f * (float)bk_unit();
   if (dx == 0.0f && dy == 0.0f && ctx->scroll_phase == BK_SCROLL_END) {
     BKNode *t = bk_wheel_target(ctx, x, y);
@@ -4198,6 +4219,7 @@ void bk_undo_record(BKNode *n, int kind)
   memset(u, 0, sizeof(*u));
   u->node = n;
   u->kind = kind;
+  u->id = ++ctx->undo_id;
   u->interaction = ctx->interaction;
   if (kind == 0) {
     u->v[0] = n->value;
@@ -4290,15 +4312,12 @@ static bool undo_apply(BKContext *ctx, const BKUndo *u, int slot)
 }
 
 /* A replay callback can compact history by detaching or disabling other nodes. Find where the entry
- * being replayed ended up (or -1 if the callback removed it). */
+ * being replayed ended up (or -1 if the callback removed it). Its id is unique and moves with the
+ * entry through every compaction; values cannot identify it (two entries can hold the same). */
 static int undo_find(const BKContext *ctx, const BKUndo *want)
 {
   for (int i = 0; i < ctx->nundo; i++) {
-    const BKUndo *u = &ctx->undo[i];
-    if (u->node == want->node && u->kind == want->kind &&
-        u->interaction == want->interaction && u->t[0] == want->t[0] &&
-        u->t[1] == want->t[1] && u->v[0] == want->v[0] &&
-        memcmp(u->c[0], want->c[0], sizeof(u->c[0])) == 0) {
+    if (ctx->undo[i].id == want->id && ctx->undo[i].node == want->node) {
       return i;
     }
   }

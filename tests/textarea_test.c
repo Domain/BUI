@@ -6,6 +6,23 @@
 #include <string.h>
 
 #include "BUI_kit.h"
+#include "GPU_raster.h"
+
+#ifdef _WIN32
+#  define WIN32_LEAN_AND_MEAN
+#  include <windows.h>
+#else
+#  include <unistd.h>
+#endif
+
+static void sleep_ms(int ms)
+{
+#ifdef _WIN32
+  Sleep((DWORD)ms);
+#else
+  usleep((useconds_t)ms * 1000);
+#endif
+}
 
 static int g_fail = 0;
 #define CHECK(c) \
@@ -28,6 +45,11 @@ static int g_reenter;
 static int g_reenter_undo;
 static int g_reenter_redo;
 static int g_disable_other;
+static BKNode *g_ux;
+static BKNode *g_uy;
+static BKNode *g_uz;
+static int g_disable_y;
+static const char *g_wheel_text;
 
 static void on_emit(void *data, BKNode *node, int kind, void *ref, double a, double b)
 {
@@ -51,6 +73,16 @@ static void on_emit(void *data, BKNode *node, int kind, void *ref, double a, dou
       BK_set_num(g_other, "enabled", 0);
       return;
     }
+  }
+  if (kind == BK_EV_CHANGE && node == g_ux && g_disable_y &&
+      BK_get_num(g_ux, "value") == 0.0) {
+    g_disable_y = 0;
+    BK_set_num(g_uy, "enabled", 0); /* compacts history during replay */
+    return;
+  }
+  if (kind == BK_EV_WHEEL && g_wheel_text) {
+    BK_set_str(g_area, "value", g_wheel_text);
+    return;
   }
   if (kind == BK_EV_KEY && ref && strstr((const char *)ref, "F5")) {
     BK_set_str(g_area, "value", "programmatic");
@@ -91,6 +123,15 @@ static void on_emit(void *data, BKNode *node, int kind, void *ref, double a, dou
   else if (kind == BK_EV_KEYRELEASE && ref && strstr((const char *)ref, "F8")) {
     BK_set_str(g_area, "value", "release");
   }
+  else if (kind == BK_EV_KEY && ref && strstr((const char *)ref, "F14")) {
+    /* X/Z/X/Y/X in one interaction: interleaving keeps every entry. */
+    BK_set_num(g_ux, "set_value", 1.0);
+    BK_set_num(g_uz, "set_value", 1.0);
+    BK_set_num(g_ux, "set_value", 0.0);
+    BK_set_num(g_uy, "set_value", 1.0);
+    BK_set_num(g_ux, "set_value", 2.0);
+    BK_key_taken(g_ctx);
+  }
 }
 
 int main(void)
@@ -109,6 +150,12 @@ int main(void)
   BK_node_add(root, g_check, -1);
   g_swatch = BK_node_new("swatch");
   BK_node_add(root, g_swatch, -1);
+  g_ux = BK_node_new("number");
+  BK_node_add(root, g_ux, -1);
+  g_uy = BK_node_new("number");
+  BK_node_add(root, g_uy, -1);
+  g_uz = BK_node_new("number");
+  BK_node_add(root, g_uz, -1);
 
   g_grow = BK_node_new("textarea");
   BK_set_num(g_grow, "html", 1);
@@ -122,6 +169,9 @@ int main(void)
   BKHost host = {0};
   host.emit = on_emit;
   BK_context_set_host(g_ctx, &host);
+  BK_set_num(g_area, "events", 1); /* raw wheel events reach the host callback */
+  BuiRaster *raster = BUI_raster_create(320, 400);
+  BK_render(g_ctx, raster, 320, 400, 1);
   BK_focus_node(g_ctx, g_area);
 
   int depth = 0, redo = 0;
@@ -247,6 +297,51 @@ int main(void)
   CHECK(BK_redo(g_ctx) != 0);
   CHECK(BK_get_color(g_swatch, "value", c) && c[0] == 1.0f && c[1] == 0.0f && c[2] == 0.0f && c[3] == 1.0f);
 
+  /* A replay callback that removes another entry must still locate the replayed one by identity;
+   * two entries with equal values cannot be told apart by value. */
+  BK_key(g_ctx, "", "F14", 0);
+  CHECK(BK_get_num(g_ux, "value") == 2.0);
+  CHECK(BK_get_num(g_uz, "value") == 1.0);
+  CHECK(BK_get_num(g_uy, "value") == 1.0);
+  g_disable_y = 1; /* only on the undo's X=0 */
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(g_disable_y == 0);
+  CHECK(BK_get_num(g_ux, "value") == 0.0);
+  CHECK(BK_undo_depth(g_ctx, &redo) > 0); /* surviving entries stay on the undo side */
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(BK_get_num(g_uz, "value") == 0.0);
+
+  /* Wheel gestures separated by a pause are separate undo steps; frames close in time coalesce. */
+  int wr[4];
+  BK_node_rect(g_area, wr);
+  const int wx = wr[0] + wr[2] / 2, wy = wr[1] + wr[3] / 2;
+  BK_set_str(g_area, "value", "wheel-base"); /* outside input: not an undo step */
+  const int wheel_depth = BK_undo_depth(g_ctx, &redo);
+  g_wheel_text = "wheel-1";
+  BK_wheel(g_ctx, wx, wy, 1, 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "wheel-1") == 0);
+  CHECK(BK_undo_depth(g_ctx, &redo) == wheel_depth + 1);
+  sleep_ms(350);
+  g_wheel_text = "wheel-2";
+  BK_wheel(g_ctx, wx, wy, 1, 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "wheel-2") == 0);
+  CHECK(BK_undo_depth(g_ctx, &redo) == wheel_depth + 2); /* a new gesture, not coalesced */
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "wheel-1") == 0); /* undoes only the second gesture */
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "wheel-base") == 0);
+
+  BK_set_str(g_area, "value", "wheel-base2");
+  sleep_ms(350);
+  g_wheel_text = "frame-a";
+  BK_wheel(g_ctx, wx, wy, 1, 0);
+  g_wheel_text = "frame-b";
+  BK_wheel(g_ctx, wx, wy, 1, 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "frame-b") == 0);
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "wheel-base2") == 0); /* one gesture, one step */
+
+  BUI_raster_free(raster);
   BK_context_free(g_ctx);
   BK_node_free(root);
   return g_fail ? 1 : 0;
