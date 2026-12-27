@@ -40,6 +40,7 @@ typedef struct TAData {
   int wrapped_px, wrapped_h; /* the wrap width (0: none) and node height the lines were made for */
   float wrapped_scale;       /* the node font scale the lines were measured at */
   float wrapped_font;        /* the pixel text size the lines were measured at */
+  unsigned wrapped_font_rev; /* font family revision the lines were measured with */
   bool bar_drag;            /* the scrollbar's thumb is being dragged */
   float pad[4];             /* CSS padding (top, right, bottom, left, CSS px) of a growing field */
   float max_h;              /* CSS max-height in CSS px of a growing field (0: none) */
@@ -147,9 +148,9 @@ static int ta_wrap_end(const TAData *t, int start, int b, int wrap_px)
   if (wrap_px <= 0 || start >= b) {
     return b;
   }
-  if (bk_text_width(t->text + start, b - start, false) <= (float)wrap_px) {
-    return b;
-  }
+  /* Probes stay inside this row: the caller checks the whole hard line once
+   * before splitting it, so a long line never measures its remaining suffix
+   * again for every row. */
   int i = start, after_break = -1;
   while (i < b) {
     int nx = i;
@@ -191,9 +192,12 @@ static bool ta_split(BKNode *n, TAData *t, int wrap_px, bool store, int *r_count
       b++;
     }
     hard_no++;
+    /* Fitting hard lines are detected once, not re-measured for every row. */
+    const bool whole_fits = wrap_px > 0 &&
+                            bk_text_width(t->text + a, b - a, false) <= (float)wrap_px;
     int start = a;
     for (;;) {
-      int end = ta_wrap_end(t, start, b, wrap_px);
+      int end = (wrap_px <= 0 || whole_fits) ? b : ta_wrap_end(t, start, b, wrap_px);
       if (store) {
         if (!ta_lines_reserve(t, count + 1)) {
           ok = false;
@@ -279,6 +283,7 @@ static bool ta_reindex(BKNode *n)
   t->wrapped_h = n->h;
   t->wrapped_scale = n->font_scale;
   t->wrapped_font = ta_font_px(n);
+  t->wrapped_font_rev = bk_font_revision();
   t->nlines = count;
   return true;
 
@@ -287,6 +292,7 @@ failed:
   t->wrapped_px = -1;
   t->wrapped_h = -1;
   t->wrapped_font = -1.0f;
+  t->wrapped_font_rev = 0;
   if (t->lines && t->soft && t->hard && t->caplines > 0) {
     t->lines[0] = 0;
     t->soft[0] = 0;
@@ -306,7 +312,8 @@ static TAData *ta_sync(const BKNode *n)
   const int wrap = ta_wrap_px(n, n->w);
   if (wrap != t->wrapped_px ||
       (wrap > 0 && (t->wrapped_h != n->h || t->wrapped_scale != n->font_scale ||
-                    t->wrapped_font != ta_font_px(n)))) {
+                    t->wrapped_font != ta_font_px(n) ||
+                    t->wrapped_font_rev != bk_font_revision()))) {
     ta_reindex((BKNode *)n);
   }
   return t;
@@ -485,7 +492,9 @@ static void ta_reindex_edit(BKNode *n, int start, int removed, int inserted)
    * whole prefixes, and a wrap there is not a byte-local edit. An explicit
    * wrap on the Blender look re-splits only the logical lines the edit
    * touched, like the unwrapped path, so typing stays a line's work. */
-  if (raw_wrap != t->wrapped_px || (raw_wrap > 0 && (t->grow || BK_HTML(n))) ||
+  if (raw_wrap != t->wrapped_px ||
+      (raw_wrap > 0 && (t->grow || BK_HTML(n) || t->wrapped_font_rev != bk_font_revision() ||
+                        t->wrapped_font != ta_font_px(n) || t->wrapped_scale != n->font_scale)) ||
       !ta_indexed(t) || t->caplines <= 0) {
     ta_reindex(n);
     return;
@@ -534,6 +543,8 @@ static void ta_reindex_edit(BKNode *n, int start, int removed, int inserted)
     int b = a;
     while (b < block_end_new && t->text[b] != '\n') b++;
     new_hard++;
+    const bool whole_fits = wrap > 0 &&
+                            bk_text_width(t->text + a, b - a, false) <= (float)wrap;
     int s = a;
     for (;;) {
       if (count == cap) {
@@ -561,7 +572,7 @@ static void ta_reindex_edit(BKNode *n, int start, int removed, int inserted)
       starts[count] = s;
       softs[count] = (uchar)(s != a);
       count++;
-      if (wrap <= 0) {
+      if (wrap <= 0 || whole_fits) {
         break;
       }
       const int e = ta_wrap_end(t, s, b, wrap);

@@ -96,6 +96,7 @@ int bk_unit(void);
 float bk_px(void);
 float bk_font_size(void);
 const char *bk_font_family(void);
+unsigned bk_font_revision(void); /* changes when the font family changes */
 float bk_line_height(void);
 extern float bk_text_scale; /* per-node font scale while measuring/drawing it */
 float bk_masked_width(const char *s, int len, const char *mask, bool bold);
