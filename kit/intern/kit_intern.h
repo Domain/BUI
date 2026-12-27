@@ -753,9 +753,15 @@ void bk_ctx_arm_timer(BKContext *ctx);
 bool bk_animations_enabled(void); /* BK_set_animations: off = reduced motion */
 void bk_update_cursor(BKContext *ctx);
 
+/* Outcome of a recording attempt: recording is not wanted here (replay, outside input, popup
+ * internals), an entry was added or coalesced into one, or the snapshot allocation failed (the
+ * caller must leave text, caret and history untouched). */
+enum { BK_UNDO_SKIPPED = 0, BK_UNDO_RECORDED = 1, BK_UNDO_FAILED = -1 };
 void bk_undo_record(BKNode *n, int kind);
+/* The same, returning the outcome for edits that must not proceed unrecorded on failure. */
+int bk_undo_record_checked(BKNode *n, int kind);
 /* The same for a host-driven textarea edit: recorded outside input dispatch as its own undo step. */
-void bk_undo_record_force(BKNode *n, int kind);
+int bk_undo_record_force(BKNode *n, int kind);
 void bk_anim_start(BKNode *n);
 BKNode *bk_next_editable(BKNode *from, int dir);
 void bk_event(BKNode *n, int kind, int mods, const BKEvent *e);

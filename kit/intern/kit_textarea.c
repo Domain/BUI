@@ -461,16 +461,20 @@ static void ta_reindex_edit(BKNode *n, int start, int removed, int inserted)
   free(starts);
 }
 
-/* Undoable key edits: record the snapshot before the bytes move, then update the line index. */
-static void ta_edit_delete(BKNode *n, int a, int b)
+/* Undoable key edits: record the snapshot before the bytes move, then update the line index.
+ * False when the snapshot allocation fails: the caller leaves text, caret and history alone. */
+static bool ta_edit_delete(BKNode *n, int a, int b)
 {
   TAData *t = TAR(n);
   if (b <= a) {
-    return;
+    return true;
   }
-  bk_undo_record(n, 1);
+  if (bk_undo_record_checked(n, 1) == BK_UNDO_FAILED) {
+    return false;
+  }
   ta_delete_raw(t, a, b);
   ta_reindex_edit(n, a, b - a, 0);
+  return true;
 }
 
 static bool ta_edit_insert(BKNode *n, int off, const char *s, int len)
@@ -492,7 +496,10 @@ static bool ta_edit_insert(BKNode *n, int off, const char *s, int len)
     free(own);
     return false; /* out of memory: leave text, caret and history unchanged */
   }
-  bk_undo_record(n, 1);
+  if (bk_undo_record_checked(n, 1) == BK_UNDO_FAILED) {
+    free(own);
+    return false; /* snapshot allocation failed: leave text, caret and history unchanged */
+  }
   const bool ok = ta_insert_raw_len(t, off, s, len);
   free(own);
   if (!ok) {
@@ -577,7 +584,10 @@ int BK_textarea_replace(BKNode *n, int start, int end, const char *text, int len
     free(own);
     return 0; /* out of memory: leave text, caret, history and line index unchanged */
   }
-  bk_undo_record_force(n, 3);
+  if (bk_undo_record_force(n, 3) == BK_UNDO_FAILED) {
+    free(own);
+    return 0; /* snapshot allocation failed: leave text, caret, history and line index unchanged */
+  }
   if (end > start) {
     ta_delete_raw(t, start, end);
   }
@@ -594,6 +604,9 @@ int BK_textarea_replace(BKNode *n, int start, int end, const char *text, int len
   t->anchor = -1;
   ta_reindex_edit(n, start, end - start, len);
   bk_invalidate(n);
+  if (t->grow) {
+    bk_relayout(n); /* a growing field's natural height and parent layout follow its lines */
+  }
   bk_emit(n, BK_EV_CHANGE, NULL, t->caret, 0);
   return 1;
 }
@@ -738,7 +751,10 @@ int bk_textarea_set_text(BKNode *n, const char *s)
   const int old_mid = t->len - p - q;
   const int new_mid = next_len - p - q;
   if (old_mid > 0 || new_mid > 0) {
-    bk_undo_record(n, 3);
+    if (bk_undo_record_checked(n, 3) == BK_UNDO_FAILED) {
+      free(next);
+      return 0; /* snapshot allocation failed: keep the old text, cursor and history */
+    }
     if (old_mid > 0) {
       ta_delete_raw(t, p, p + old_mid);
     }
@@ -834,7 +850,9 @@ static bool delete_selection(BKNode *n)
   if (!BK_textarea_selection(n, &a, &b)) {
     return false;
   }
-  ta_edit_delete(n, a, b);
+  if (!ta_edit_delete(n, a, b)) {
+    return false; /* snapshot allocation failed: selection, text and history stay */
+  }
   TAR(n)->caret = a;
   TAR(n)->anchor = -1;
   return true;
@@ -986,7 +1004,10 @@ static int ta_key(BKNode *n, BKEvent *e)
         free(clip);
         return 1; /* out of memory: leave text, selection, history and scroll unchanged */
       }
-      bk_undo_record(n, 1);
+      if (bk_undo_record_checked(n, 1) == BK_UNDO_FAILED) {
+        free(clip);
+        return 1; /* snapshot allocation failed: leave text, selection, history and scroll unchanged */
+      }
       if (sel) {
         ta_delete_raw(t, a, b);
         ta_reindex_edit(n, a, b - a, 0);
@@ -1034,15 +1055,17 @@ static int ta_key(BKNode *n, BKEvent *e)
   else if (bk_keysym_is(ks, "BackSpace")) {
     if (!(edited = delete_selection(n)) && t->caret > 0) {
       const int start = step(t, t->caret, false, ctrl);
-      ta_edit_delete(n, start, t->caret);
-      t->caret = start;
-      edited = true;
+      if (ta_edit_delete(n, start, t->caret)) {
+        t->caret = start;
+        edited = true;
+      }
     }
   }
   else if (bk_keysym_is(ks, "Delete")) {
     if (!(edited = delete_selection(n)) && t->caret < t->len) {
-      ta_edit_delete(n, t->caret, step(t, t->caret, true, ctrl));
-      edited = true;
+      if (ta_edit_delete(n, t->caret, step(t, t->caret, true, ctrl))) {
+        edited = true;
+      }
     }
   }
   else if (bk_keysym_is(ks, "Return") || bk_keysym_is(ks, "KP_Enter") ||
@@ -1056,7 +1079,9 @@ static int ta_key(BKNode *n, BKEvent *e)
     if (!ta_reserve(t, t->len - removed + add + 1)) {
       return 1; /* out of memory: leave text, selection and undo history unchanged */
     }
-    bk_undo_record(n, 1);
+    if (bk_undo_record_checked(n, 1) == BK_UNDO_FAILED) {
+      return 1; /* snapshot allocation failed: leave text, selection and undo history unchanged */
+    }
     if (sel) {
       ta_delete_raw(t, a, b);
       ta_reindex_edit(n, a, b - a, 0);

@@ -4180,18 +4180,15 @@ static void undo_entry_free(BKUndo *u)
   memset(u, 0, sizeof(*u));
 }
 
-static void undo_record(BKContext *ctx, BKNode *n, int kind, bool force)
+static int undo_record(BKContext *ctx, BKNode *n, int kind, bool force)
 {
   if (!ctx || ctx->in_undo || (!ctx->in_input && !force)) {
-    return;
+    return BK_UNDO_SKIPPED;
   }
   for (const BKNode *p = n; p; p = p->parent) {
     if (p->cls->flags & CLS_POPUP) {
-      return; /* popup internals (picker sliders): the owner records */
+      return BK_UNDO_SKIPPED; /* popup internals (picker sliders): the owner records */
     }
-  }
-  if (force) {
-    ctx->interaction++; /* a host-driven edit is its own undo step */
   }
   if (!force && ctx->undo_pos > 0 && ctx->undo_pos == ctx->nundo) { /* no redo branch to invalidate */
     const BKUndo *top = &ctx->undo[ctx->undo_pos - 1];
@@ -4200,20 +4197,25 @@ static void undo_record(BKContext *ctx, BKNode *n, int kind, bool force)
     const bool typing_burst = kind == 1 && top->kind == 1 && top->node == n &&
                               ctx->interaction - top->interaction <= 24;
     if (same_interaction || typing_burst) {
-      return; /* same interaction or typing burst: keep the first "before" */
+      return BK_UNDO_SKIPPED; /* same interaction or typing burst: keep the first "before" */
     }
+  }
+  /* Take the snapshot before touching history, so an allocation failure leaves the redo tail
+   * intact and the caller can refuse the edit. */
+  char *snap = NULL;
+  if (kind == 1 || kind == 3) {
+    snap = bk_strdup(node_text(n));
+    if (!snap) {
+      return BK_UNDO_FAILED;
+    }
+  }
+  if (force) {
+    ctx->interaction++; /* a host-driven edit is its own undo step, apart from the edit before */
   }
   for (int i = ctx->undo_pos; i < ctx->nundo; i++) {
     undo_entry_free(&ctx->undo[i]); /* drop the redo tail */
   }
   ctx->nundo = ctx->undo_pos;
-  char *snap = NULL;
-  if (kind == 1 || kind == 3) {
-    snap = bk_strdup(node_text(n));
-    if (!snap) {
-      return; /* redo tail dropped; the text change proceeds unrecorded rather than clearing on undo */
-    }
-  }
   if (ctx->nundo == BK_MAX_UNDO) {
     undo_entry_free(&ctx->undo[0]);
     memmove(ctx->undo, ctx->undo + 1, sizeof(BKUndo) * (BK_MAX_UNDO - 1));
@@ -4236,19 +4238,28 @@ static void undo_record(BKContext *ctx, BKNode *n, int kind, bool force)
     memcpy(u->c[0], n->color, sizeof(float[4]));
   }
   ctx->undo_pos = ctx->nundo;
+  if (force) {
+    ctx->interaction++; /* close the group: a later unforced edit starts another */
+  }
+  return BK_UNDO_RECORDED;
 }
 
 void bk_undo_record(BKNode *n, int kind)
 {
-  undo_record(bk_ctx(n), n, kind, false);
+  (void)undo_record(bk_ctx(n), n, kind, false);
+}
+
+int bk_undo_record_checked(BKNode *n, int kind)
+{
+  return undo_record(bk_ctx(n), n, kind, false);
 }
 
 /* Record a host-driven change outside input dispatch (BK_textarea_replace): it is recorded even
  * when no input handler is running, and always starts its own undo group, so it neither merges
  * with a typed burst before it nor with the next edit. */
-void bk_undo_record_force(BKNode *n, int kind)
+int bk_undo_record_force(BKNode *n, int kind)
 {
-  undo_record(bk_ctx(n), n, kind, true);
+  return undo_record(bk_ctx(n), n, kind, true);
 }
 
 /* Snapshot the text each entry must restore on redo before any change events run. A host

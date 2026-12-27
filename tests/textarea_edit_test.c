@@ -17,6 +17,22 @@ static int g_fail = 0;
     } \
   } while (0)
 
+static BKNode *g_u;
+static int g_release;
+
+static void host_emit(void *data, BKNode *node, int kind, void *ref, double a, double b)
+{
+  (void)data;
+  (void)node;
+  (void)ref;
+  (void)a;
+  (void)b;
+  if (kind == BK_EV_KEYRELEASE && g_release) {
+    g_release = 0;
+    BK_set_str(g_u, "value", "release"); /* unforced edit inside the release review scope */
+  }
+}
+
 static int ref_line(const char *s, int len, int off)
 {
   int line = 0;
@@ -33,9 +49,22 @@ int main(void)
   BKNode *root = BK_node_new("column");
   BKNode *u = BK_node_new("textarea");
   BKNode *v = BK_node_new("textarea");
+  BKNode *g = BK_node_new("textarea");
+  BKNode *w = BK_node_new("textarea");
+  BK_set_num(w, "events", 1);
+  BK_set_num(g, "html", 1);
+  BK_set_num(g, "grow", 1);
+  BK_set_num(g, "rows", 1);
+  BK_set_num(g, "measure_w", 1000);
+  BK_set_str(g, "value", "one");
   BK_node_add(root, u, -1);
   BK_node_add(root, v, -1);
+  BK_node_add(root, g, -1);
+  BK_node_add(root, w, -1);
   BKContext *ctx = BK_context_new(root);
+  BKHost host = {0};
+  host.emit = host_emit;
+  BK_context_set_host(ctx, &host);
 
   /* --- host range replacement, text accessors and caret line --------------------------- */
   BK_set_str(u, "value", "abc\ndef");
@@ -111,6 +140,24 @@ int main(void)
   BK_textarea_delete(v, 0, 4);
   CHECK(strcmp(BK_textarea_text(v), "oneXtwo") == 0);
   CHECK(BK_textarea_caret_line(v) == 0);
+
+  /* a host replacement closes its forced group: a later unforced edit gets its own step */
+  BK_set_str(w, "value", "A");
+  g_u = w;
+  BK_focus_node(ctx, w);
+  CHECK(BK_textarea_replace(w, 0, 1, "B", 1) == 1);
+  g_release = 1;
+  BK_key_release(ctx, "F8", 0);
+  CHECK(strcmp(BK_textarea_text(w), "release") == 0);
+  CHECK(BK_undo(ctx) == 1 && strcmp(BK_textarea_text(w), "B") == 0);
+  CHECK(BK_undo(ctx) == 1 && strcmp(BK_textarea_text(w), "A") == 0);
+
+  /* a replacement in a growing field refreshes its cached natural height */
+  int nat0[2], nat1[2];
+  BK_node_natural(g, nat0);
+  CHECK(BK_textarea_replace(g, 0, 3, "one\ntwo\nthree", 13) == 1);
+  BK_node_natural(g, nat1);
+  CHECK(nat1[1] > nat0[1]);
 
   /* --- random edits against a reference buffer ----------------------------------------- */
   enum { CAP = 8192 };
