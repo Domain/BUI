@@ -92,12 +92,17 @@ static int rv_row_y(const BKNode *n, int row)
   return n->y + rv_top(n) + (row - n->scroll) * rv_row_h(n);
 }
 
-static int rv_bar_w(BKNode *n)
+static int rv_bar_w_for(const BKNode *n, int count)
 {
   if (n->flags & NF_NOSCROLLBAR) {
     return 0;
   }
-  return row_ops(n)->count(n) > rv_visible(n) ? bk_iround(0.3f * u()) : 0;
+  return count > rv_visible(n) ? bk_iround(0.3f * u()) : 0;
+}
+
+static int rv_bar_w(BKNode *n)
+{
+  return rv_bar_w_for(n, row_ops(n)->count(n));
 }
 
 static void rv_view(BKNode *n, int axis, int *first, int *vis, int *total)
@@ -237,18 +242,19 @@ static void rv_click_select(BKNode *n, int row, BKEvent *e)
   bk_emit(n, BK_EV_CHANGE, NULL, row, 0);
 }
 
-/* A press on the scrollbar strip: drag the thumb, or jump to the click first.
+/* A press on the scrollbar strip: drag the thumb, or page from the track.
  * The strip was decorative until this: a press in it fell through to the rows
  * underneath, so the bar could be seen and not touched. The shared geometry
- * is what rv_draw paints, so what is drawn is what is grabbed. */
-static void rv_bar_rects(BKNode *n, float *track_y, float *track_h, float *thumb_h,
+ * is what rv_draw paints, so what is drawn is what is grabbed. `count` is the
+ * row count the caller already sampled, so painting the bar costs no extra
+ * rebuild of the tree. */
+static void rv_bar_rects(BKNode *n, int count, float *track_y, float *track_h, float *thumb_h,
                          float *travel)
 {
   const int p = rv_pad();
   const int top = rv_top(n);
   const int track = n->h - p - top;
   const int vis = rv_visible(n);
-  const int count = row_ops(n)->count(n);
   *track_y = (float)(n->y + top);
   *track_h = (float)BK_MAX(1, track);
   *thumb_h = BK_MAX(u() * 0.6f, (float)track * vis / (float)BK_MAX(1, count));
@@ -268,24 +274,25 @@ static int rv_bar_hit(BKNode *n, const BKEvent *e)
   return e->x >= n->x + n->w - sb - p && e->x < n->x + n->w && e->y >= n->y + rv_top(n);
 }
 
+/* Blender's scrollbar: a press on the thumb drags it by the pointer delta; a
+ * click on the track outside the thumb scrolls one page toward the click when
+ * the button is released. The thumb itself does not move until then. */
 static int rv_bar_press(BKNode *n, const BKEvent *e)
 {
+  const int count = row_ops(n)->count(n);
   float ty, th, thumb, travel;
-  rv_bar_rects(n, &ty, &th, &thumb, &travel);
-  const int max = rv_max_scroll(n);
+  rv_bar_rects(n, count, &ty, &th, &thumb, &travel);
+  const int max = BK_MAX(0, count - rv_visible(n));
   if (max <= 0) {
     return 1;
   }
   const float thumb_y = travel > 0.0f ? ty + travel * (float)n->scroll / (float)max : ty;
-  n->dragmode = 1; /* the thumb is being dragged */
-  n->drag_orig = n->scroll;
   if (e->y >= thumb_y && e->y < thumb_y + thumb) {
-    /* grabbed it where it is: no jump */
-  }
-  else if (travel > 0.0f) { /* a click on the track puts the thumb there */
-    const float frac = BK_CLAMP(((float)e->y - ty - thumb * 0.5f) / travel, 0.0f, 1.0f);
-    n->scroll = (int)((double)frac * max + 0.5);
+    n->dragmode = 1; /* the thumb is grabbed where it is: no jump */
     n->drag_orig = n->scroll;
+  }
+  else {
+    n->dragmode = e->y < thumb_y ? 2 : 3; /* pending page up / page down on release */
   }
   bk_invalidate(n);
   return 1;
@@ -293,12 +300,16 @@ static int rv_bar_press(BKNode *n, const BKEvent *e)
 
 static int rv_bar_drag(BKNode *n, BKEvent *e)
 {
+  if (n->dragmode == 2 || n->dragmode == 3) {
+    return 1; /* a track press pages on release, wherever the pointer went */
+  }
   if (n->dragmode != 1) {
     return 0;
   }
+  const int count = row_ops(n)->count(n);
   float ty, th, thumb, travel;
-  rv_bar_rects(n, &ty, &th, &thumb, &travel);
-  const int max = rv_max_scroll(n);
+  rv_bar_rects(n, count, &ty, &th, &thumb, &travel);
+  const int max = BK_MAX(0, count - rv_visible(n));
   if (travel > 0.0f && max > 0) {
     n->scroll = BK_CLAMP((int)(n->drag_orig + (double)e->dy / travel * max), 0, max);
     bk_invalidate(n);
@@ -309,10 +320,16 @@ static int rv_bar_drag(BKNode *n, BKEvent *e)
 static int rv_bar_release(BKNode *n, BKEvent *e)
 {
   (void)e;
-  if (n->dragmode != 1) {
+  const int mode = n->dragmode;
+  if (mode != 1 && mode != 2 && mode != 3) {
     return 0;
   }
   n->dragmode = 0;
+  if (mode == 2 || mode == 3) {
+    const int vis = rv_visible(n);
+    const int max = BK_MAX(0, row_ops(n)->count(n) - vis);
+    n->scroll = BK_CLAMP(n->scroll + (mode == 2 ? -BK_MAX(1, vis) : BK_MAX(1, vis)), 0, max);
+  }
   bk_invalidate(n);
   return 1;
 }
@@ -456,8 +473,9 @@ static void rv_draw(BKNode *n)
   }
   BKRect br = r;
   bk_widget_box(&box, &br, n->corners, NULL);
-  const int p = rv_pad(), rh = rv_row_h(n), sb = rv_bar_w(n), count = ops->count(n);
-  n->scroll = BK_CLAMP(n->scroll, 0, rv_max_scroll(n));
+  const int p = rv_pad(), rh = rv_row_h(n), count = ops->count(n);
+  const int sb = rv_bar_w_for(n, count);
+  n->scroll = BK_CLAMP(n->scroll, 0, BK_MAX(0, count - rv_visible(n)));
   const int sel = ops->selected(n);
   bk_clip_push(n->x + 1, n->y + 1, n->w - 2, n->h - 2);
   rv_draw_headers(n, n->x + p, n->w - 2 * p - sb);
@@ -488,8 +506,8 @@ static void rv_draw(BKNode *n)
   bk_clip_pop();
   if (sb) { /* thin Blender scrollbar */
     float ty, th, thumb, travel;
-    rv_bar_rects(n, &ty, &th, &thumb, &travel);
-    const float max = (float)BK_MAX(1, rv_max_scroll(n));
+    rv_bar_rects(n, count, &ty, &th, &thumb, &travel);
+    const float max = (float)BK_MAX(1, count - rv_visible(n));
     const float thumb_y = travel > 0.0f ? ty + travel * (float)n->scroll / max : ty;
     float c[4];
     bk_rgba(bk_theme.scroll.item, c);
@@ -1299,10 +1317,8 @@ static int tree_drag(BKNode *n, BKEvent *e)
 
 static int tree_release(BKNode *n, BKEvent *e)
 {
-  if (rv_bar_release(n, e)) {
-    return 1;
-  }
-  TREE(n)->toggle_col = 0;
+  rv_bar_release(n, e);
+  TREE(n)->toggle_col = 0; /* a completed release ends any earlier toggle drag too */
   return 1;
 }
 
