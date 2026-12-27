@@ -646,6 +646,7 @@ typedef struct BKUndo {
   char *t[2];
   float c[2][4];
   int interaction;
+  bool redo_ready; /* t[1] captured for this undo cycle; cleared when redo applies the entry */
 } BKUndo;
 
 #define BK_MAX_UNDO 128

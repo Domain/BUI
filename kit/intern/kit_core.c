@@ -4173,6 +4173,18 @@ static const char *node_text(BKNode *n)
   return n->cls == &bk_cls_textarea ? bk_textarea_text(n) : (n->text ? n->text : "");
 }
 
+/* Tests: fail the next undo snapshot / restore of this node once, as an allocation failure. */
+static BKNode *g_test_fail_snapshot;
+static BKNode *g_test_fail_restore;
+void bk_test_fail_undo_snapshot_once(BKNode *n)
+{
+  g_test_fail_snapshot = n;
+}
+void bk_test_fail_restore_once(BKNode *n)
+{
+  g_test_fail_restore = n;
+}
+
 static void undo_entry_free(BKUndo *u)
 {
   free(u->t[0]);
@@ -4204,6 +4216,10 @@ static int undo_record(BKContext *ctx, BKNode *n, int kind, bool force)
    * intact and the caller can refuse the edit. */
   char *snap = NULL;
   if (kind == 1 || kind == 3) {
+    if (g_test_fail_snapshot == n) {
+      g_test_fail_snapshot = NULL;
+      return BK_UNDO_FAILED;
+    }
     snap = bk_strdup(node_text(n));
     if (!snap) {
       return BK_UNDO_FAILED;
@@ -4268,6 +4284,9 @@ static bool undo_prepare_redo(BKContext *ctx, int start)
 {
   for (int i = ctx->undo_pos - 1; i >= start; i--) {
     BKUndo *u = &ctx->undo[i];
+    if (u->redo_ready) {
+      continue; /* keep the snapshot taken before the first attempt's replay */
+    }
     const BKUndo *next_same = NULL;
     for (int j = i + 1; j < ctx->undo_pos; j++) {
       const BKUndo *next = &ctx->undo[j];
@@ -4305,6 +4324,7 @@ static bool undo_prepare_redo(BKContext *ctx, int start)
         memcpy(u->c[1], u->node->color, sizeof(float[4]));
       }
     }
+    u->redo_ready = true;
   }
   return true;
 }
@@ -4312,6 +4332,10 @@ static bool undo_prepare_redo(BKContext *ctx, int start)
 static bool undo_apply(BKContext *ctx, const BKUndo *u, int slot)
 {
   BKNode *n = u->node;
+  if (g_test_fail_restore == n) {
+    g_test_fail_restore = NULL;
+    return false;
+  }
   ctx->in_undo = 1;
   if (u->kind == 0) {
     bk_set_value(n, u->v[slot]);
@@ -4410,10 +4434,12 @@ int BK_redo(BKContext *ctx)
     if (ctx->undo_pos != before_pos || ctx->nundo != before_nundo) {
       const int at = undo_find(ctx, &cur);
       if (at >= 0) {
+        ctx->undo[at].redo_ready = false; /* a new undo cycle captures a fresh snapshot */
         ctx->undo_pos = at + 1; /* commit this entry as redone even though history compacted */
       }
       return 1; /* a replay callback invalidated or rewrote history: keep its result */
     }
+    ctx->undo[ctx->undo_pos].redo_ready = false; /* a new undo cycle captures a fresh snapshot */
     ctx->undo_pos++;
     applied++;
   }

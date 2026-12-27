@@ -1053,7 +1053,10 @@ static int ta_key(BKNode *n, BKEvent *e)
     move(t, ctrl ? t->len : end, shift);
   }
   else if (bk_keysym_is(ks, "BackSpace")) {
-    if (!(edited = delete_selection(n)) && t->caret > 0) {
+    if (sel) {
+      edited = delete_selection(n); /* a failed selection removal leaves the key edit undone */
+    }
+    else if (t->caret > 0) {
       const int start = step(t, t->caret, false, ctrl);
       if (ta_edit_delete(n, start, t->caret)) {
         t->caret = start;
@@ -1062,7 +1065,10 @@ static int ta_key(BKNode *n, BKEvent *e)
     }
   }
   else if (bk_keysym_is(ks, "Delete")) {
-    if (!(edited = delete_selection(n)) && t->caret < t->len) {
+    if (sel) {
+      edited = delete_selection(n); /* a failed selection removal leaves the key edit undone */
+    }
+    else if (t->caret < t->len) {
       if (ta_edit_delete(n, t->caret, step(t, t->caret, true, ctrl))) {
         edited = true;
       }

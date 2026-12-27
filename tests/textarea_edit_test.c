@@ -17,19 +17,32 @@ static int g_fail = 0;
     } \
   } while (0)
 
+void bk_test_fail_undo_snapshot_once(BKNode *n);
+void bk_test_fail_restore_once(BKNode *n);
+
 static BKNode *g_u;
 static int g_release;
+static BKNode *g_ua, *g_ub;
+static int g_ab_set, g_tamper_b;
 
 static void host_emit(void *data, BKNode *node, int kind, void *ref, double a, double b)
 {
   (void)data;
-  (void)node;
   (void)ref;
   (void)a;
   (void)b;
   if (kind == BK_EV_KEYRELEASE && g_release) {
     g_release = 0;
     BK_set_str(g_u, "value", "release"); /* unforced edit inside the release review scope */
+  }
+  if (kind == BK_EV_KEYRELEASE && g_ab_set) {
+    g_ab_set = 0;
+    BK_set_str(g_ub, "value", "q"); /* recorded first: the older entry of the group */
+    BK_set_str(g_ua, "value", "a1"); /* recorded second, same interaction */
+  }
+  if (kind == BK_EV_CHANGE && node == g_ua && g_tamper_b) {
+    g_tamper_b = 0;
+    BK_set_str(g_ub, "value", "R"); /* unrecorded edit during the undo replay */
   }
 }
 
@@ -158,6 +171,89 @@ int main(void)
   CHECK(BK_textarea_replace(g, 0, 3, "one\ntwo\nthree", 13) == 1);
   BK_node_natural(g, nat1);
   CHECK(nat1[1] > nat0[1]);
+
+  /* a failed selection snapshot leaves the text, caret, selection and history untouched */
+  BK_set_str(u, "value", "abcd");
+  BK_textarea_set_selection(u, 1, 3); /* anchor 1, caret 3 */
+  BK_focus_node(ctx, u);
+  int before_sel = BK_undo_depth(ctx, &redo);
+  bk_test_fail_undo_snapshot_once(u);
+  BK_key(ctx, "", "Delete", 0);
+  int sa = -1, sb = -1;
+  CHECK(strcmp(BK_textarea_text(u), "abcd") == 0);
+  CHECK(BK_textarea_selection(u, &sa, &sb) && sa == 1 && sb == 3);
+  CHECK(BK_textarea_caret(u) == 3);
+  CHECK(BK_undo_depth(ctx, &redo) == before_sel);
+  bk_test_fail_undo_snapshot_once(u);
+  BK_key(ctx, "", "BackSpace", 0);
+  CHECK(strcmp(BK_textarea_text(u), "abcd") == 0);
+  CHECK(BK_textarea_selection(u, &sa, &sb) && sa == 1 && sb == 3);
+  CHECK(BK_undo_depth(ctx, &redo) == before_sel);
+
+  /* retried undo keeps the redo snapshot taken before a replay callback rewrote the node */
+  {
+    BKNode *r2 = BK_node_new("column");
+    BKNode *ua = BK_node_new("textarea");
+    BKNode *ub = BK_node_new("textarea");
+    BK_set_str(ua, "value", "a0");
+    BK_set_str(ub, "value", "p");
+    BK_node_add(r2, ua, -1);
+    BK_node_add(r2, ub, -1);
+    BKContext *ctx2 = BK_context_new(r2);
+    BKHost host2 = {0};
+    host2.emit = host_emit;
+    BK_context_set_host(ctx2, &host2);
+    BKNode *events = BK_node_new("textarea");
+    BK_set_num(events, "events", 1);
+    BK_node_add(r2, events, -1);
+    BK_focus_node(ctx2, events);
+    g_ua = ua;
+    g_ub = ub;
+    g_ab_set = 1;
+    BK_key_release(ctx2, "F8", 0);
+    CHECK(strcmp(BK_textarea_text(ua), "a1") == 0);
+    CHECK(strcmp(BK_textarea_text(ub), "q") == 0);
+    g_tamper_b = 1;
+    bk_test_fail_restore_once(ub);
+    CHECK(BK_undo(ctx2) == 1);
+    CHECK(strcmp(BK_textarea_text(ua), "a0") == 0);
+    CHECK(strcmp(BK_textarea_text(ub), "R") == 0);
+    CHECK(BK_undo(ctx2) == 1); /* retry the failed entry */
+    CHECK(strcmp(BK_textarea_text(ub), "p") == 0);
+    CHECK(BK_redo(ctx2) != 0);
+    CHECK(strcmp(BK_textarea_text(ub), "q") == 0);
+    BK_context_free(ctx2);
+    BK_node_free(r2);
+    g_ua = g_ub = NULL;
+
+    /* the same sequence without the failure ends at the same redo text */
+    BKNode *r3 = BK_node_new("column");
+    ua = BK_node_new("textarea");
+    ub = BK_node_new("textarea");
+    BK_set_str(ua, "value", "a0");
+    BK_set_str(ub, "value", "p");
+    BK_node_add(r3, ua, -1);
+    BK_node_add(r3, ub, -1);
+    BKContext *ctx3 = BK_context_new(r3);
+    BK_context_set_host(ctx3, &host2);
+    events = BK_node_new("textarea");
+    BK_set_num(events, "events", 1);
+    BK_node_add(r3, events, -1);
+    BK_focus_node(ctx3, events);
+    g_ua = ua;
+    g_ub = ub;
+    g_ab_set = 1;
+    BK_key_release(ctx3, "F8", 0);
+    g_tamper_b = 1;
+    CHECK(BK_undo(ctx3) == 1);
+    CHECK(strcmp(BK_textarea_text(ub), "p") == 0);
+    g_tamper_b = 0; /* the callback only runs on A's restore, already done */
+    CHECK(BK_redo(ctx3) != 0);
+    CHECK(strcmp(BK_textarea_text(ub), "q") == 0);
+    BK_context_free(ctx3);
+    BK_node_free(r3);
+    g_ua = g_ub = NULL;
+  }
 
   /* --- random edits against a reference buffer ----------------------------------------- */
   enum { CAP = 8192 };
