@@ -161,7 +161,13 @@ static int stack_gap(const BKNode *n, bool row)
 
 static int join_corners(const BKNode *n, int i, int count, int first, int last)
 {
-  if (!(n->flags & NF_ALIGN) || count == 1) {
+  if (!(n->flags & NF_ALIGN)) {
+    /* Separated children are not joined to each other: each keeps its own
+     * round corners instead of inheriting a mask its stack got from an
+     * aligned parent (a top-only mask would square their bottom corners). */
+    return count > 1 ? CNR_ALL : n->corners;
+  }
+  if (count == 1) {
     return n->corners;
   }
   int c = 0;
@@ -215,7 +221,12 @@ static void column_arrange(BKNode *n)
     if (!NODE_VISIBLE(c)) {
       continue;
     }
-    c->corners = join_corners(n, k, count, CNR_TL | CNR_TR, CNR_BL | CNR_BR);
+    const int nc = join_corners(n, k, count, CNR_TL | CNR_TR, CNR_BL | CNR_BR);
+    if (c->corners != nc) {
+      c->corners = nc;
+      c->flags |= NF_ARRANGE; /* nested stacks pass the new mask down */
+      bk_invalidate(c);       /* a changed mask repaints even when its rect stays */
+    }
     int cw, ch;
     bk_natural(c, &cw, &ch);
     if (c->fill && fills) {
@@ -371,7 +382,12 @@ static void row_arrange(BKNode *n)
     if (!NODE_VISIBLE(c)) {
       continue;
     }
-    c->corners = join_corners(n, k, count, CNR_TL | CNR_BL, CNR_TR | CNR_BR);
+    const int nc = join_corners(n, k, count, CNR_TL | CNR_BL, CNR_TR | CNR_BR);
+    if (c->corners != nc) {
+      c->corners = nc;
+      c->flags |= NF_ARRANGE; /* nested stacks pass the new mask down */
+      bk_invalidate(c);       /* a changed mask repaints even when its rect stays */
+    }
     float cw;
     if (c->weight <= 0.0f) {
       int nw, nh;
@@ -1630,9 +1646,12 @@ static void label_draw(BKNode *n)
     }
   }
   if (n->padding > 0) {
-    r = bk_rect(r.xmin + n->padding, r.ymin + n->padding,
-                BK_MAX(0, bk_rw(&r) - 2 * n->padding),
-                BK_MAX(0, bk_rh(&r) - 2 * n->padding));
+    /* Clamp each inset to half the label on its axis, so padding larger than a
+     * fixed label cannot push the content (and its damage) outside it. */
+    const int px = BK_MIN(n->padding, bk_rw(&r) / 2);
+    const int py = BK_MIN(n->padding, bk_rh(&r) / 2);
+    r = bk_rect(r.xmin + px, r.ymin + py, BK_MAX(0, bk_rw(&r) - 2 * px),
+                BK_MAX(0, bk_rh(&r) - 2 * py));
   }
   if (n->image.kind != BK_IMREF_NONE) { /* Tk Label(image=) / QLabel.setPixmap */
     bk_node_image_draw(n, &r, NODE_ENABLED(n) ? 1.0f : 0.5f);
