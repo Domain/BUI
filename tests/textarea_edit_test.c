@@ -391,6 +391,35 @@ int main(void)
     }
   }
 
+  /* --- textarea edits in a persistent popover body keep their undo history ------------- */
+  {
+    BKNode *proot = BK_node_new("column");
+    BKNode *pop = BK_node_new("popover");
+    BK_set_str(pop, "text", "pop");
+    BKNode *pbody = BK_node_child(pop, 0);
+    BKNode *pta = BK_node_new("textarea");
+    BK_set_str(pta, "value", "A");
+    BK_node_add(pbody, pta, -1);
+    BK_node_add(proot, pop, -1);
+    BKContext *pc = BK_context_new(proot);
+    BK_configure(pc, 320, 200);
+    int pr[4];
+    BK_node_rect(pop, pr);
+    BK_press(pc, pr[0] + pr[2] / 2, pr[1] + pr[3] / 2, 0);
+    BK_release(pc, pr[0] + pr[2] / 2, pr[1] + pr[3] / 2, 0);
+    CHECK(BK_popup_count(pc) == 1);
+    int predo = 0;
+    CHECK(BK_undo_depth(pc, &predo) == 0);
+    CHECK(BK_textarea_replace(pta, 0, 1, "B", 1) == 1);
+    CHECK(BK_undo_depth(pc, &predo) == 1);
+    BK_close_popups(pc);
+    CHECK(BK_popup_count(pc) == 0);
+    CHECK(BK_undo_depth(pc, &predo) == 1); /* the borrowed body keeps its history */
+    CHECK(BK_undo(pc) == 1 && strcmp(BK_textarea_text(pta), "A") == 0);
+    BK_context_free(pc);
+    BK_node_free(proot);
+  }
+
   BK_context_free(ctx);
   BK_node_free(root);
   if (!g_fail) {

@@ -39,6 +39,7 @@ typedef struct TAData {
   bool wrap_set; /* "wrap" was given explicitly, so it overrides the look's default */
   int wrapped_px, wrapped_h; /* the wrap width (0: none) and node height the lines were made for */
   float wrapped_scale;       /* the node font scale the lines were measured at */
+  float wrapped_font;        /* the pixel text size the lines were measured at */
   bool bar_drag;            /* the scrollbar's thumb is being dragged */
   float pad[4];             /* CSS padding (top, right, bottom, left, CSS px) of a growing field */
   float max_h;              /* CSS max-height in CSS px of a growing field (0: none) */
@@ -82,11 +83,27 @@ static int ta_ins(const BKNode *n, int side)
 static float ta_font_begin(const BKNode *n)
 {
   const float saved = bk_text_scale;
+  const float scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
   if (BK_HTML(n)) {
-    bk_text_scale = (n->font_scale > 0.0f ? n->font_scale : 1.0f) * BK_HTML_SCALE();
+    bk_text_scale = scale * BK_HTML_SCALE();
     bk_html_text_scale = bk_text_scale;
   }
+  else {
+    bk_text_scale = scale;
+  }
   return saved;
+}
+
+/* The pixel text size the node is measured and drawn at, whatever the ambient scale. */
+static float ta_font_px(const BKNode *n)
+{
+  const float saved = bk_text_scale;
+  const float saved_html = bk_html_text_scale;
+  ta_font_begin(n);
+  const float px = bk_font_size();
+  bk_text_scale = saved;
+  bk_html_text_scale = saved_html;
+  return px;
 }
 
 /* Grow the line index without losing the old blocks if any allocation fails. */
@@ -261,6 +278,7 @@ static bool ta_reindex(BKNode *n)
   t->wrapped_px = wrap;
   t->wrapped_h = n->h;
   t->wrapped_scale = n->font_scale;
+  t->wrapped_font = ta_font_px(n);
   t->nlines = count;
   return true;
 
@@ -268,6 +286,7 @@ failed:
   /* Keep drawing/input safe without the full line index; wrapped_px = -1 asks ta_sync to retry. */
   t->wrapped_px = -1;
   t->wrapped_h = -1;
+  t->wrapped_font = -1.0f;
   if (t->lines && t->soft && t->hard && t->caplines > 0) {
     t->lines[0] = 0;
     t->soft[0] = 0;
@@ -286,12 +305,20 @@ static TAData *ta_sync(const BKNode *n)
   TAData *t = TAR(n);
   const int wrap = ta_wrap_px(n, n->w);
   if (wrap != t->wrapped_px ||
-      (wrap > 0 && (t->wrapped_h != n->h || t->wrapped_scale != n->font_scale))) {
+      (wrap > 0 && (t->wrapped_h != n->h || t->wrapped_scale != n->font_scale ||
+                    t->wrapped_font != ta_font_px(n)))) {
     ta_reindex((BKNode *)n);
   }
   return t;
 }
 #define TA(n) ta_sync(n)
+
+/* Whether the line index has arrays to read. A failed first allocation leaves none; the
+ * readers then treat the buffer as one implicit row instead of dereferencing NULL. */
+static bool ta_indexed(const TAData *t)
+{
+  return t->nlines > 0 && t->lines && t->soft && t->hard;
+}
 
 static int line_end(const TAData *t, int line)
 {
@@ -306,6 +333,9 @@ static bool line_hard_end(const TAData *t, int line)
 
 static int line_of(const TAData *t, int off)
 {
+  if (!ta_indexed(t)) {
+    return 0;
+  }
   int lo = 0, hi = t->nlines - 1;
   while (lo < hi) {
     const int mid = (lo + hi + 1) / 2;
@@ -326,6 +356,9 @@ static int line_of(const TAData *t, int off)
  * caret then belongs to that row instead (only for t->caret, not queries). */
 static int caret_line_of(const TAData *t, int off)
 {
+  if (!ta_indexed(t)) {
+    return 0;
+  }
   int line = line_of(t, off);
   if (line > 0 && t->soft[line] && t->lines[line] == off &&
       !(off == t->caret && t->caret_cont)) {
@@ -453,7 +486,7 @@ static void ta_reindex_edit(BKNode *n, int start, int removed, int inserted)
    * wrap on the Blender look re-splits only the logical lines the edit
    * touched, like the unwrapped path, so typing stays a line's work. */
   if (raw_wrap != t->wrapped_px || (raw_wrap > 0 && (t->grow || BK_HTML(n))) ||
-      t->nlines <= 0 || t->caplines <= 0) {
+      !ta_indexed(t) || t->caplines <= 0) {
     ta_reindex(n);
     return;
   }
@@ -746,6 +779,9 @@ int BK_textarea_length(BKNode *n)
 int BK_textarea_caret_line(BKNode *n)
 {
   TAData *t = TA(n);
+  if (!ta_indexed(t)) {
+    return 0;
+  }
   const int visual = line_of(t, BK_CLAMP(t->caret, 0, t->len));
   return t->hard[visual] - 1;
 }
@@ -756,7 +792,7 @@ int BK_textarea_caret_line(BKNode *n)
 int BK_textarea_line_number(BKNode *n, int visual)
 {
   TAData *t = TA(n);
-  if (visual < 0 || visual >= t->nlines || t->soft[visual]) {
+  if (!ta_indexed(t) || visual < 0 || visual >= t->nlines || t->soft[visual]) {
     return 0;
   }
   return t->hard[visual];
@@ -765,7 +801,7 @@ int BK_textarea_line_number(BKNode *n, int visual)
 int BK_textarea_line_count(BKNode *n)
 {
   TAData *t = TA(n);
-  return t->nlines > 0 ? t->hard[t->nlines - 1] : 1;
+  return ta_indexed(t) ? t->hard[t->nlines - 1] : 1;
 }
 
 void BK_textarea_set_wrap(BKNode *n, int on)
@@ -944,6 +980,9 @@ const char *bk_textarea_text(BKNode *n)
 
 static int col_at(const TAData *t, int line, float px)
 {
+  if (!ta_indexed(t) || line < 0 || line >= t->nlines) {
+    return 0;
+  }
   const int a = t->lines[line], b = line_end(t, line);
   float prev = 0.0f;
   int i = a;
@@ -960,24 +999,36 @@ static int col_at(const TAData *t, int line, float px)
   return b;
 }
 
-static int offset_at(BKNode *n, int x, int y)
+static int offset_at(BKNode *n, int x, int y, int *r_row)
 {
   TAData *t = TA(n);
+  if (!ta_indexed(t)) {
+    if (r_row) {
+      *r_row = 0;
+    }
+    return 0;
+  }
   const int line = BK_CLAMP((y - n->y - ta_ins(n, 0)) / ta_line_h(n) + t->scroll, 0,
                             t->nlines - 1);
+  if (r_row) {
+    *r_row = line;
+  }
   return col_at(t, line, (float)(x - n->x - ta_ins(n, 3)));
 }
 
 int BK_textarea_index_at(BKNode *n, int x, int y)
 {
   const float saved = ta_font_begin(n);
-  const int off = offset_at(n, x, y);
+  const int off = offset_at(n, x, y, NULL);
   bk_text_scale = saved;
   return off;
 }
 
 static float caret_x(const TAData *t, int off)
 {
+  if (!ta_indexed(t)) {
+    return 0.0f;
+  }
   const int line = caret_line_of(t, off);
   return bk_text_width(t->text + t->lines[line], off - t->lines[line], false);
 }
@@ -998,8 +1049,11 @@ void BK_textarea_pos(BKNode *n, int offset, float *r_x, float *r_y, float *r_h)
   const float saved = ta_font_begin(n);
   offset = BK_CLAMP(offset, 0, t->len);
   const int row = line_of(t, offset); /* the glyph starts the continuation row at a soft break */
-  *r_x = (float)(n->x + ta_ins(n, 3)) +
-         bk_text_width(t->text + t->lines[row], offset - t->lines[row], false);
+  float dx = 0.0f;
+  if (ta_indexed(t)) {
+    dx = bk_text_width(t->text + t->lines[row], offset - t->lines[row], false);
+  }
+  *r_x = (float)(n->x + ta_ins(n, 3)) + dx;
   *r_y = (float)(n->y + ta_ins(n, 0) + (row - t->scroll) * ta_line_h(n));
   *r_h = (float)ta_line_h(n);
   bk_text_scale = saved;
@@ -1019,6 +1073,14 @@ static void move(TAData *t, int to, bool extend)
   t->caret_cont = false;
 }
 
+/* Keep the caret on the continuation row it hit at that row's start, instead of
+ * folding back to the row above (caret_line_of does that for an offset shared by
+ * a soft break unless the caret is flagged as belonging to that row). */
+static void ta_keep_row(TAData *t, int row)
+{
+  t->caret_cont = row > 0 && row < t->nlines && t->soft[row] && t->lines[row] == t->caret;
+}
+
 /* A vertical move or Home to `row`: when it lands on a soft row's start, the
  * caret stays on that continuation row instead of folding back to the row
  * above. Landing on the end of the previous row at the same offset (Up to row
@@ -1026,7 +1088,7 @@ static void move(TAData *t, int to, bool extend)
 static void move_row(TAData *t, int row, int to, bool extend)
 {
   move(t, to, extend);
-  t->caret_cont = row > 0 && row < t->nlines && t->soft[row] && t->lines[row] == t->caret;
+  ta_keep_row(t, row);
 }
 
 static bool delete_selection(BKNode *n)
@@ -1099,7 +1161,9 @@ static int ta_press(BKNode *n, BKEvent *e)
       return 1;
     }
   }
-  move(t, offset_at(n, e->x, e->y), EV_SHIFT(e));
+  int row = 0;
+  move(t, offset_at(n, e->x, e->y, &row), EV_SHIFT(e));
+  ta_keep_row(t, row);
   ta_want_x(n, t);
   bk_invalidate(n);
   return 1;
@@ -1109,7 +1173,7 @@ static int ta_dbl(BKNode *n, BKEvent *e)
 {
   TAData *t = TA(n);
   int a, b;
-  BLI_str_cursor_step_bounds_utf8(t->text, t->len, offset_at(n, e->x, e->y), &a, &b);
+  BLI_str_cursor_step_bounds_utf8(t->text, t->len, offset_at(n, e->x, e->y, NULL), &a, &b);
   t->anchor = a;
   t->caret = b;
   t->caret_cont = false;
@@ -1127,8 +1191,9 @@ static int ta_drag(BKNode *n, BKEvent *e)
   if (t->anchor < 0) {
     t->anchor = t->caret;
   }
-  t->caret = offset_at(n, e->x, e->y);
-  t->caret_cont = false;
+  int row = 0;
+  t->caret = offset_at(n, e->x, e->y, &row);
+  ta_keep_row(t, row);
   BK_textarea_see(n, t->caret);
   return 1;
 }
@@ -1231,13 +1296,13 @@ static int ta_key(BKNode *n, BKEvent *e)
     if (!d) {
       d = (bk_keysym_is(ks, "Prior") ? -1 : 1) * visible_lines(n);
     }
-    const int target = BK_CLAMP(line + d, 0, t->nlines - 1);
+    const int target = ta_indexed(t) ? BK_CLAMP(line + d, 0, t->nlines - 1) : 0;
     move_row(t, target, col_at(t, target, t->want_x), shift);
     keep_x = true;
   }
   else if (bk_keysym_is(ks, "Home")) {
     const int row = ctrl ? 0 : caret_line_of(t, t->caret);
-    move_row(t, row, ctrl ? 0 : t->lines[row], shift);
+    move_row(t, row, ctrl || !ta_indexed(t) ? 0 : t->lines[row], shift);
   }
   else if (bk_keysym_is(ks, "End")) {
     const int line = caret_line_of(t, t->caret);

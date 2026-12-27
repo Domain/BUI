@@ -17,6 +17,22 @@ static int g_fail = 0;
 
 enum { W = 320, H = 260 };
 
+static int visual_rows(BKNode *w)
+{
+  const int len = BK_textarea_length(w);
+  float x, y, h, prev_y;
+  BK_textarea_pos(w, 0, &x, &prev_y, &h);
+  int rows = 1;
+  for (int i = 1; i <= len; i++) {
+    BK_textarea_pos(w, i, &x, &y, &h);
+    if (y > prev_y + 0.5f) {
+      rows++;
+      prev_y = y;
+    }
+  }
+  return rows;
+}
+
 int main(void)
 {
   /* -- soft wrap: caret affinity at soft breaks and position on the owning row ---------- */
@@ -141,6 +157,86 @@ int main(void)
     BK_context_free(hc);
     BUI_raster_free(hr);
     BK_node_free(hroot);
+  }
+
+  /* -- pointer placement keeps the hit continuation row -------------------------------- */
+  {
+    static const char *text = "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll "
+                              "mmmm nnnn oooo pppp qqqq rrrr ssss tttt";
+    BKNode *proot = BK_node_new("column");
+    BKNode *pw = BK_node_new("textarea");
+    BK_set_num(pw, "rows", 6);
+    BK_set_num(pw, "wrap", 1);
+    BK_set_str(pw, "value", text);
+    BK_node_add(proot, pw, -1);
+    BKContext *pc = BK_context_new(proot);
+    BuiRaster *pr = BUI_raster_create(W, H);
+    BK_render(pc, pr, W, H, 1);
+    float x0, y0, h, x, y;
+    BK_textarea_pos(pw, 0, &x0, &y0, &h);
+    const int len = BK_textarea_length(pw);
+    int soft = -1;
+    for (int i = 1; i <= len; i++) {
+      BK_textarea_pos(pw, i, &x, &y, &h);
+      if (y > y0 + 0.5f) {
+        soft = i;
+        break;
+      }
+    }
+    CHECK(soft > 0);
+    BK_textarea_pos(pw, soft, &x, &y, &h);
+    /* clicking the left edge of a continuation row keeps the caret on that row */
+    BK_press(pc, (int)(x + 0.5f), (int)(y + h * 0.5f), 0);
+    BK_release(pc, (int)(x + 0.5f), (int)(y + h * 0.5f), 0);
+    CHECK(BK_textarea_caret(pw) == soft);
+    float cx, cy;
+    BK_textarea_pos(pw, BK_textarea_caret(pw), &cx, &cy, &h);
+    CHECK(cy > y0 + 0.5f);
+    /* Home stays on that row's start */
+    BK_key(pc, "", "Home", 0);
+    CHECK(BK_textarea_caret(pw) == soft);
+    /* dragging onto the same continuation-row start keeps the row too */
+    BK_textarea_set_caret(pw, 0);
+    BK_press(pc, (int)(x0 + 0.5f), (int)(y0 + h * 0.5f), 0);
+    BK_motion(pc, (int)(x + 0.5f), (int)(y + h * 0.5f), 0);
+    BK_release(pc, (int)(x + 0.5f), (int)(y + h * 0.5f), 0);
+    CHECK(BK_textarea_caret(pw) == soft);
+    BK_textarea_pos(pw, BK_textarea_caret(pw), &cx, &cy, &h);
+    CHECK(cy > y0 + 0.5f);
+    BK_context_free(pc);
+    BUI_raster_free(pr);
+    BK_node_free(proot);
+  }
+
+  /* -- wrap rows follow the node font scale and the global font size ------------------- */
+  {
+    static const char *text = "word word word word word word word word word word word word "
+                              "word word word word word word word word word word word word";
+    BKNode *froot = BK_node_new("column");
+    BKNode *fw = BK_node_new("textarea");
+    BK_set_num(fw, "rows", 8);
+    BK_set_num(fw, "wrap", 1);
+    BK_set_str(fw, "value", text);
+    BK_node_add(froot, fw, -1);
+    BKContext *fc = BK_context_new(froot);
+    BuiRaster *fr = BUI_raster_create(W, H);
+    BK_render(fc, fr, W, H, 1);
+    const int rows1 = visual_rows(fw);
+    CHECK(rows1 > 1);
+    BK_set_num(fw, "font_scale", 2);
+    const int rows2 = visual_rows(fw);
+    CHECK(rows2 > rows1); /* rows are measured at the node's own scale */
+    BK_set_num(fw, "font_scale", 1);
+    CHECK(visual_rows(fw) == rows1);
+    const float old_pts = BK_font_size_points();
+    BK_set_font_size(old_pts * 2.0f);
+    const int rows_big = visual_rows(fw);
+    CHECK(rows_big > rows1); /* a global font-size change re-wraps the stored rows */
+    BK_set_font_size(old_pts);
+    CHECK(visual_rows(fw) == rows1);
+    BK_context_free(fc);
+    BUI_raster_free(fr);
+    BK_node_free(froot);
   }
 
   if (!g_fail) {

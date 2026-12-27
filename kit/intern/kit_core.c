@@ -4217,10 +4217,15 @@ static int undo_record(BKContext *ctx, BKNode *n, int kind, bool force)
     }
     return BK_UNDO_SKIPPED;
   }
-  for (const BKNode *p = n; p; p = p->parent) {
+  const BKNode *child = NULL;
+  for (const BKNode *p = n; p; child = p, p = p->parent) {
     if (p->cls->flags & CLS_POPUP) {
-      undo_clear_redo_ready(ctx, n, kind);
-      return BK_UNDO_SKIPPED; /* popup internals (picker sliders): the owner records */
+      /* A popover panel borrows its owner's persistent body (kids[0]) while open: edits in
+       * that content are the owner's, not transient picker internals. */
+      if (!(p->cls == &bk_cls_popover_panel && p->nkids > 0 && child == p->kids[0])) {
+        undo_clear_redo_ready(ctx, n, kind);
+        return BK_UNDO_SKIPPED; /* popup internals (picker sliders): the owner records */
+      }
     }
   }
   if (!force && ctx->undo_pos > 0 && ctx->undo_pos == ctx->nundo) { /* no redo branch to invalidate */
@@ -4492,8 +4497,14 @@ static void undo_forget(BKContext *ctx, BKNode *subtree)
   int w = 0;
   const int pos = ctx->undo_pos;
   int new_pos = pos;
+  /* A closing popover panel hands its borrowed body back to its owner: the body and its
+   * undo history stay alive, only the popup's own transient entries are forgotten. */
+  const BKNode *borrowed = subtree->cls == &bk_cls_popover_panel && subtree->nkids > 0 ?
+                               subtree->kids[0] :
+                               NULL;
   for (int i = 0; i < ctx->nundo; i++) {
-    if (bk_is_within(ctx->undo[i].node, subtree)) {
+    const bool in = bk_is_within(ctx->undo[i].node, subtree);
+    if (in && !(borrowed && bk_is_within(ctx->undo[i].node, borrowed))) {
       undo_entry_free(&ctx->undo[i]);
       if (i < pos) {
         new_pos--;
