@@ -4180,10 +4180,9 @@ static void undo_entry_free(BKUndo *u)
   memset(u, 0, sizeof(*u));
 }
 
-void bk_undo_record(BKNode *n, int kind)
+static void undo_record(BKContext *ctx, BKNode *n, int kind, bool force)
 {
-  BKContext *ctx = bk_ctx(n);
-  if (!ctx || !ctx->in_input || ctx->in_undo) {
+  if (!ctx || ctx->in_undo || (!ctx->in_input && !force)) {
     return;
   }
   for (const BKNode *p = n; p; p = p->parent) {
@@ -4191,7 +4190,10 @@ void bk_undo_record(BKNode *n, int kind)
       return; /* popup internals (picker sliders): the owner records */
     }
   }
-  if (ctx->undo_pos > 0 && ctx->undo_pos == ctx->nundo) { /* no redo branch to invalidate */
+  if (force) {
+    ctx->interaction++; /* a host-driven edit is its own undo step */
+  }
+  if (!force && ctx->undo_pos > 0 && ctx->undo_pos == ctx->nundo) { /* no redo branch to invalidate */
     const BKUndo *top = &ctx->undo[ctx->undo_pos - 1];
     const bool same_interaction = top->node == n && top->kind == kind &&
                                   top->interaction == ctx->interaction;
@@ -4234,6 +4236,19 @@ void bk_undo_record(BKNode *n, int kind)
     memcpy(u->c[0], n->color, sizeof(float[4]));
   }
   ctx->undo_pos = ctx->nundo;
+}
+
+void bk_undo_record(BKNode *n, int kind)
+{
+  undo_record(bk_ctx(n), n, kind, false);
+}
+
+/* Record a host-driven change outside input dispatch (BK_textarea_replace): it is recorded even
+ * when no input handler is running, and always starts its own undo group, so it neither merges
+ * with a typed burst before it nor with the next edit. */
+void bk_undo_record_force(BKNode *n, int kind)
+{
+  undo_record(bk_ctx(n), n, kind, true);
 }
 
 /* Snapshot the text each entry must restore on redo before any change events run. A host

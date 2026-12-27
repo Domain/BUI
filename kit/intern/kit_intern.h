@@ -754,6 +754,8 @@ bool bk_animations_enabled(void); /* BK_set_animations: off = reduced motion */
 void bk_update_cursor(BKContext *ctx);
 
 void bk_undo_record(BKNode *n, int kind);
+/* The same for a host-driven textarea edit: recorded outside input dispatch as its own undo step. */
+void bk_undo_record_force(BKNode *n, int kind);
 void bk_anim_start(BKNode *n);
 BKNode *bk_next_editable(BKNode *from, int dir);
 void bk_event(BKNode *n, int kind, int mods, const BKEvent *e);
@@ -761,6 +763,7 @@ bool bk_anim_running(const BKNode *n);
 void bk_edit_next(BKNode *from, int dir);
 int bk_textarea_set_text(BKNode *n, const char *s);
 const char *bk_textarea_text(BKNode *n);
+int bk_textarea_length(BKNode *n);
 /* The value text a number field / slider draws (static buffer; NULL for others). */
 const char *bk_number_display(BKNode *n);
 

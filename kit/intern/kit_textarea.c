@@ -298,11 +298,18 @@ BKImeComp *bk_textarea_ime(BKNode *n)
   return &TA(n)->ime;
 }
 
-static void ta_changed(BKNode *n)
+static void ta_emit_change(BKNode *n)
 {
-  ta_reindex(n);
   bk_invalidate(n);
-  bk_emit(n, BK_EV_CHANGE, NULL, TA(n)->caret, 0);
+  bk_emit(n, BK_EV_CHANGE, NULL, TAR(n)->caret, 0);
+}
+
+/* Whether `p` points into this textarea's own buffer (a borrowed slice). */
+static bool ta_owns_ptr(const TAData *t, const char *p)
+{
+  const uintptr_t base = (uintptr_t)t->text;
+  const uintptr_t at = (uintptr_t)p;
+  return at >= base && at <= base + (uintptr_t)t->len;
 }
 
 static bool ta_reserve(TAData *t, int need)
@@ -320,15 +327,28 @@ static bool ta_reserve(TAData *t, int need)
   return true;
 }
 
-static bool ta_insert_raw(TAData *t, int off, const char *s)
+static bool ta_insert_raw_len(TAData *t, int off, const char *s, int n)
 {
-  const int n = (int)strlen(s);
+  if (n <= 0) {
+    return true;
+  }
+  char *own = NULL;
+  if (ta_owns_ptr(t, s)) { /* the buffer moves below: copy the source first */
+    own = (char *)malloc((size_t)n);
+    if (!own) {
+      return false; /* leave the text untouched */
+    }
+    memcpy(own, s, (size_t)n);
+    s = own;
+  }
   if (!ta_reserve(t, t->len + n + 1)) {
+    free(own);
     return false;
   }
   off = BK_CLAMP(off, 0, t->len);
   memmove(t->text + off + n, t->text + off, (size_t)(t->len - off + 1));
   memcpy(t->text + off, s, (size_t)n);
+  free(own);
   t->len += n;
   /* keep spans attached to their text */
   for (int i = 0; i < t->nspans; i++) {
@@ -355,31 +375,243 @@ static void ta_delete_raw(TAData *t, int a, int b)
   }
 }
 
+/* Rebuild the line starts after `removed` bytes at `start` became `inserted` bytes. Only the hard
+ * lines the edit touched are split again and every later line start moves by the length delta, so a
+ * keystroke in a multi-megabyte file costs the edited line instead of the file. Wrapped text keeps
+ * the full split: a wrap can move lines around. Allocation failure falls back to the full reindex,
+ * which has its own failure state; the text itself is already edited. */
+static void ta_reindex_edit(BKNode *n, int start, int removed, int inserted)
+{
+  TAData *t = TAR(n);
+  const int wrap = ta_wrap_px(n, n->w);
+  if (wrap != t->wrapped_px || wrap > 0 || t->nlines <= 0 || t->caplines <= 0) {
+    ta_reindex(n);
+    return;
+  }
+  const int old_len = t->len - inserted + removed;
+  const int delta = inserted - removed;
+  if (start < 0) start = 0;
+  if (start > old_len) start = old_len;
+  int old_end = start + removed;
+  if (old_end > old_len) old_end = old_len;
+
+  /* The hard line holding `start` ... */
+  int hb = line_of(t, start);
+  while (hb > 0 && t->soft[hb]) hb--;
+  /* ... through the hard line the old range ended in. A deletion that took a
+   * newline merges the next line in, so the end offset itself names the line
+   * that has to be split again. */
+  int last_pos = removed > 0 ? old_end : start;
+  if (last_pos < 0) last_pos = 0;
+  if (last_pos > old_len) last_pos = old_len;
+  int he = line_of(t, last_pos);
+  while (he + 1 < t->nlines && t->soft[he + 1]) he++;
+
+  const int block_start = t->lines[hb];
+  int block_end_old = old_len;
+  if (he + 1 < t->nlines) {
+    block_end_old = t->lines[he + 1] - 1; /* the '\n' before the next hard line */
+  }
+  const int block_end_new = block_end_old + delta;
+
+  int cap = 8, count = 0;
+  int *starts = (int *)malloc(sizeof(int) * (size_t)cap);
+  if (!starts) {
+    ta_reindex(n);
+    return;
+  }
+  int a = block_start;
+  for (;;) {
+    if (count == cap) {
+      int *grown;
+      if (cap > 0x3fffffff / 2 || !(grown = (int *)realloc(starts, sizeof(int) * (size_t)(cap * 2)))) {
+        free(starts);
+        ta_reindex(n); /* out of memory: full reindex or its failure state keeps drawing safe */
+        return;
+      }
+      starts = grown;
+      cap *= 2;
+    }
+    starts[count++] = a;
+    int b = a;
+    while (b < block_end_new && t->text[b] != '\n') b++;
+    if (b >= block_end_new) break;
+    a = b + 1;
+  }
+
+  const int tail = t->nlines - (he + 1);
+  const int new_total = hb + count + tail;
+  if (!ta_lines_reserve(t, new_total)) {
+    free(starts);
+    ta_reindex(n);
+    return;
+  }
+  for (int i = he + 1; i < t->nlines; i++) {
+    t->lines[i] += delta;
+  }
+  if (tail > 0) {
+    memmove(&t->lines[hb + count], &t->lines[he + 1], sizeof(int) * (size_t)tail);
+    memmove(&t->soft[hb + count], &t->soft[he + 1], (size_t)tail);
+  }
+  for (int i = 0; i < count; i++) {
+    t->lines[hb + i] = starts[i];
+    t->soft[hb + i] = 0;
+  }
+  t->nlines = new_total;
+  free(starts);
+}
+
+/* Undoable key edits: record the snapshot before the bytes move, then update the line index. */
+static void ta_edit_delete(BKNode *n, int a, int b)
+{
+  TAData *t = TAR(n);
+  if (b <= a) {
+    return;
+  }
+  bk_undo_record(n, 1);
+  ta_delete_raw(t, a, b);
+  ta_reindex_edit(n, a, b - a, 0);
+}
+
+static bool ta_edit_insert(BKNode *n, int off, const char *s, int len)
+{
+  TAData *t = TAR(n);
+  if (len <= 0) {
+    return true;
+  }
+  char *own = NULL;
+  if (ta_owns_ptr(t, s)) { /* snapshot a borrowed slice before the buffer can move */
+    own = (char *)malloc((size_t)len);
+    if (!own) {
+      return false;
+    }
+    memcpy(own, s, (size_t)len);
+    s = own;
+  }
+  if (!ta_reserve(t, t->len + len + 1)) {
+    free(own);
+    return false; /* out of memory: leave text, caret and history unchanged */
+  }
+  bk_undo_record(n, 1);
+  const bool ok = ta_insert_raw_len(t, off, s, len);
+  free(own);
+  if (!ok) {
+    return false;
+  }
+  ta_reindex_edit(n, off, 0, len);
+  return true;
+}
+
 void BK_textarea_insert(BKNode *n, int off, const char *text)
 {
   TAData *t = TA(n);
   const char *s = text ? text : "";
-  if (!ta_insert_raw(t, off, s)) {
+  const int len = (int)strlen(s);
+  if (len <= 0) {
     return;
   }
+  off = BK_CLAMP(off, 0, t->len);
+  if (!ta_insert_raw_len(t, off, s, len)) {
+    return; /* out of memory: leave text, caret and line index unchanged */
+  }
   if (t->caret >= off) {
-    t->caret += (int)strlen(s);
+    t->caret += len;
   }
   t->anchor = -1;
-  ta_reindex(n);
+  ta_reindex_edit(n, off, 0, len);
   bk_invalidate(n);
 }
 
 void BK_textarea_delete(BKNode *n, int a, int b)
 {
   TAData *t = TA(n);
+  a = BK_CLAMP(a, 0, t->len);
+  b = BK_CLAMP(b, a, t->len);
+  if (b <= a) {
+    return;
+  }
   ta_delete_raw(t, a, b);
   if (t->caret > a) {
     t->caret = BK_MAX(a, t->caret - (b - a));
   }
   t->anchor = -1;
-  ta_reindex(n);
+  ta_reindex_edit(n, a, b - a, 0);
   bk_invalidate(n);
+}
+
+/* Replace [start, end) with `len` bytes of `text` as one undo step, with the change reported to
+ * the host. Only that range is edited (the line index follows it incrementally), and a host-driven
+ * call records its own undo group even outside input dispatch. */
+int BK_textarea_replace(BKNode *n, int start, int end, const char *text, int len)
+{
+  TAData *t = TA(n);
+  const int old_len = t->len;
+  start = BK_CLAMP(start, 0, old_len);
+  end = BK_CLAMP(end, start, old_len);
+  if (text == NULL) {
+    text = "";
+    len = 0;
+  }
+  if (len < 0) {
+    len = (int)strlen(text);
+  }
+  if (len > 0 && memchr(text, '\0', (size_t)len) != NULL) {
+    return 0; /* NUL-terminated UTF-8 buffer: an embedded NUL cannot be stored or replayed */
+  }
+  if (end == start && len == 0) {
+    return 0;
+  }
+  if (end - start == len && len > 0 && memcmp(t->text + start, text, (size_t)len) == 0) {
+    return 0; /* same bytes: no change, no undo step */
+  }
+  char *own = NULL;
+  if (len > 0 && ta_owns_ptr(t, text)) { /* the buffer moves below: snapshot the source first */
+    own = (char *)malloc((size_t)len);
+    if (!own) {
+      return 0;
+    }
+    memcpy(own, text, (size_t)len);
+    text = own;
+  }
+  if (!ta_reserve(t, old_len - (end - start) + len + 1)) {
+    free(own);
+    return 0; /* out of memory: leave text, caret, history and line index unchanged */
+  }
+  bk_undo_record_force(n, 3);
+  if (end > start) {
+    ta_delete_raw(t, start, end);
+  }
+  if (len > 0) {
+    ta_insert_raw_len(t, start, text, len); /* capacity was reserved above */
+  }
+  free(own);
+  if (t->caret >= end) {
+    t->caret += len - (end - start);
+  }
+  else if (t->caret > start) {
+    t->caret = start + len;
+  }
+  t->anchor = -1;
+  ta_reindex_edit(n, start, end - start, len);
+  bk_invalidate(n);
+  bk_emit(n, BK_EV_CHANGE, NULL, t->caret, 0);
+  return 1;
+}
+
+const char *BK_textarea_text(BKNode *n)
+{
+  return TA(n)->text;
+}
+
+int BK_textarea_length(BKNode *n)
+{
+  return TA(n)->len;
+}
+
+int BK_textarea_caret_line(BKNode *n)
+{
+  TAData *t = TA(n);
+  return line_of(t, BK_CLAMP(t->caret, 0, t->len));
 }
 
 int BK_textarea_caret(BKNode *n)
@@ -475,7 +707,9 @@ static int ta_line_need(BKNode *n, TAData *t, const char *next, int next_len)
   return count;
 }
 
-/* Set/get the whole text through the generic "value" property. */
+/* Set/get the whole text through the generic "value" property. Only the differing middle range is
+ * edited (common prefix/suffix stay in place), so a full-value write costs the change, not the
+ * file; the line index follows the edited range incrementally as well. */
 int bk_textarea_set_text(BKNode *n, const char *s)
 {
   TAData *t = TA(n);
@@ -492,19 +726,33 @@ int bk_textarea_set_text(BKNode *n, const char *s)
     free(next);
     return 0; /* keep the old text, line index and cursor intact */
   }
-  if (t->len != next_len || memcmp(t->text ? t->text : "", next, t->len) != 0) {
+  int p = 0;
+  while (p < t->len && p < next_len && t->text[p] == next[p]) {
+    p++;
+  }
+  int q = 0;
+  while (q < t->len - p && q < next_len - p &&
+         t->text[t->len - 1 - q] == next[next_len - 1 - q]) {
+    q++;
+  }
+  const int old_mid = t->len - p - q;
+  const int new_mid = next_len - p - q;
+  if (old_mid > 0 || new_mid > 0) {
     bk_undo_record(n, 3);
+    if (old_mid > 0) {
+      ta_delete_raw(t, p, p + old_mid);
+    }
+    if (new_mid > 0) {
+      ta_insert_raw_len(t, p, next + p, new_mid); /* capacity was reserved above */
+    }
   }
-  ta_delete_raw(t, 0, t->len);
-  t->nspans = 0;
-  const bool inserted = ta_insert_raw(t, 0, next);
   free(next);
-  if (!inserted) {
-    return 0; /* capacity was reserved above; defensive */
-  }
+  t->nspans = 0;
   t->caret = BK_MIN(t->caret, t->len);
   t->anchor = -1;
-  ta_reindex(n);
+  if (old_mid > 0 || new_mid > 0) {
+    ta_reindex_edit(n, p, old_mid, new_mid);
+  }
   bk_invalidate(n);
   return 1;
 }
@@ -586,20 +834,15 @@ static bool delete_selection(BKNode *n)
   if (!BK_textarea_selection(n, &a, &b)) {
     return false;
   }
-  bk_undo_record(n, 1);
-  ta_delete_raw(TA(n), a, b);
-  TA(n)->caret = a;
-  TA(n)->anchor = -1;
+  ta_edit_delete(n, a, b);
+  TAR(n)->caret = a;
+  TAR(n)->anchor = -1;
   return true;
 }
 
 bool bk_textarea_delete_selection(BKNode *n)
 {
-  const bool deleted = delete_selection(n);
-  if (deleted) {
-    ta_reindex(n);
-  }
-  return deleted;
+  return delete_selection(n);
 }
 
 static bool ta_bar_shown(const BKNode *n, const TAData *t)
@@ -746,10 +989,11 @@ static int ta_key(BKNode *n, BKEvent *e)
       bk_undo_record(n, 1);
       if (sel) {
         ta_delete_raw(t, a, b);
+        ta_reindex_edit(n, a, b - a, 0);
         t->caret = a;
         t->anchor = -1;
       }
-      if (ta_insert_raw(t, t->caret, clip)) {
+      if (ta_edit_insert(n, t->caret, clip, add)) {
         t->caret += add;
       }
       t->anchor = -1;
@@ -789,17 +1033,15 @@ static int ta_key(BKNode *n, BKEvent *e)
   }
   else if (bk_keysym_is(ks, "BackSpace")) {
     if (!(edited = delete_selection(n)) && t->caret > 0) {
-      bk_undo_record(n, 1);
       const int start = step(t, t->caret, false, ctrl);
-      ta_delete_raw(t, start, t->caret);
+      ta_edit_delete(n, start, t->caret);
       t->caret = start;
       edited = true;
     }
   }
   else if (bk_keysym_is(ks, "Delete")) {
     if (!(edited = delete_selection(n)) && t->caret < t->len) {
-      bk_undo_record(n, 1);
-      ta_delete_raw(t, t->caret, step(t, t->caret, true, ctrl));
+      ta_edit_delete(n, t->caret, step(t, t->caret, true, ctrl));
       edited = true;
     }
   }
@@ -817,9 +1059,10 @@ static int ta_key(BKNode *n, BKEvent *e)
     bk_undo_record(n, 1);
     if (sel) {
       ta_delete_raw(t, a, b);
+      ta_reindex_edit(n, a, b - a, 0);
       t->caret = a;
     }
-    if (ta_insert_raw(t, t->caret, ins)) {
+    if (ta_edit_insert(n, t->caret, ins, add)) {
       t->caret += add;
     }
     t->anchor = -1;
@@ -829,11 +1072,10 @@ static int ta_key(BKNode *n, BKEvent *e)
     return 0;
   }
   if (!keep_x) {
-    ta_reindex(n);
     t->want_x = caret_x(t, t->caret);
   }
   if (edited) {
-    ta_changed(n);
+    ta_emit_change(n);
   }
   BK_textarea_see(n, t->caret);
   return 1;
