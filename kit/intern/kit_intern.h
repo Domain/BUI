@@ -704,6 +704,7 @@ struct BKContext {
   int undo_id;        /* next BKUndo.id */
   double wheel_t;     /* last wheel event (bk_time), 0 = none yet */
   int wheel_active;   /* a wheel gesture has started */
+  int wheel_interaction; /* interaction id of that wheel gesture */
   /* multi-drag over number fields */
   BKNode *multi[BK_MAX_MULTI];
   double multi_start[BK_MAX_MULTI];

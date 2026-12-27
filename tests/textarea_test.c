@@ -341,6 +341,20 @@ int main(void)
   CHECK(BK_undo(g_ctx) != 0);
   CHECK(strcmp(BK_get_str(g_area, "value"), "wheel-base2") == 0); /* one gesture, one step */
 
+  /* An intervening input interaction breaks the wheel gesture even within the gap. */
+  BK_set_str(g_area, "value", "wheel-base3");
+  sleep_ms(350);
+  g_wheel_text = "wheel-a";
+  BK_wheel(g_ctx, wx, wy, 1, 0);
+  BK_key(g_ctx, "", "Left", 0); /* another interaction, not a wheel frame */
+  g_wheel_text = "wheel-b";
+  BK_wheel(g_ctx, wx, wy, 1, 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "wheel-b") == 0);
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "wheel-a") == 0); /* only the second gesture */
+  CHECK(BK_undo(g_ctx) != 0);
+  CHECK(strcmp(BK_get_str(g_area, "value"), "wheel-base3") == 0);
+
   BUI_raster_free(raster);
   BK_context_free(g_ctx);
   BK_node_free(root);

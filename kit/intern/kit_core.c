@@ -3374,8 +3374,11 @@ static void wheel_gesture_start(BKContext *ctx)
     return; /* a touch drag/fling/end already belongs to its contact's gesture */
   }
   const double now = bk_time();
-  if (!ctx->wheel_active || now - ctx->wheel_t > WHEEL_GESTURE_GAP_S) {
+  if (!ctx->wheel_active || now - ctx->wheel_t > WHEEL_GESTURE_GAP_S ||
+      ctx->wheel_interaction != ctx->interaction)
+  {
     ctx->interaction++;
+    ctx->wheel_interaction = ctx->interaction;
     ctx->wheel_active = 1;
   }
   ctx->wheel_t = now;
