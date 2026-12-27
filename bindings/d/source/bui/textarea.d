@@ -72,6 +72,30 @@ int caretStyle(Node textarea) {
                                                 "no textarea node"));
 }
 
+/// Blink the caret (off by default: it stays steady, as Blender draws it).
+void setCaretBlink(Node textarea, bool enabled) {
+    BK_textarea_set_caret_blink(requireHandle(textarea, "Textarea.setCaretBlink",
+                                             "no textarea node"), enabled ? 1 : 0);
+}
+
+/// Whether the caret blinks. See `setCaretBlink`.
+bool caretBlink(Node textarea) {
+    return BK_textarea_caret_blink(requireHandle(textarea, "Textarea.caretBlink",
+                                                "no textarea node")) != 0;
+}
+
+/// Seconds per blink phase (default 0.53, clamped to at least 0.05).
+void setCaretBlinkInterval(Node textarea, double seconds) {
+    BK_textarea_set_caret_blink_interval(requireHandle(textarea, "Textarea.setCaretBlinkInterval",
+                                                       "no textarea node"), seconds);
+}
+
+/// Seconds per blink phase. See `setCaretBlinkInterval`.
+double caretBlinkInterval(Node textarea) {
+    return BK_textarea_caret_blink_interval(requireHandle(textarea, "Textarea.caretBlinkInterval",
+                                                          "no textarea node"));
+}
+
 /// Enable or disable the platform input method for this textarea.
 void setImeEnabled(Node textarea, bool enabled) {
     BK_textarea_set_ime_enabled(requireHandle(textarea, "Textarea.setImeEnabled",

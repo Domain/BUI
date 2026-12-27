@@ -157,10 +157,22 @@ void bk_ime_commit(BKContext *ctx)
   BKImeComp *c = bk_ime_comp(f);
   if (c && c->composing && c->len > 0) {
     char *s = (char *)malloc((size_t)c->len + 1);
+    if (!s) {
+      c->composing = false;
+      bk_ime_comp_set(c, &(BKImeEvent){"", "", -1, -1, -1});
+      return;
+    }
     memcpy(s, c->text, (size_t)c->len + 1);
     c->composing = false;
     bk_ime_comp_set(c, &(BKImeEvent){"", "", -1, -1, -1});
-    BK_key(ctx, s, "", 0);
+    if (f->cls == &bk_cls_textarea) {
+      /* Straight into the node: a modal tool or a raw-key binding taking the key
+       * would otherwise drop the preedit in BK_key. */
+      bk_textarea_commit_text(f, s);
+    }
+    else {
+      BK_key(ctx, s, "", 0);
+    }
     free(s);
   }
 }
@@ -188,19 +200,23 @@ int BK_ime_state(BKContext *ctx, BKImeState *state)
   BKNode *f = ctx->focus;
   const BKImeComp *c = bk_ime_comp(f);
   BKImeState s = {0, 0, 0, 0};
+  const int pending_end = ctx->ime.end;
   if (c) {
     s.enabled = 1;
-    s.restart = f != ctx->ime.node;
+    /* a pending end becomes a restart: the host ends the old platform composition,
+     * then begins a fresh one (textedit_ime_begin ends first, as on another field) */
+    s.restart = f != ctx->ime.node || pending_end;
     /* before the first draw of a field: just below it */
     s.x = c->cand_valid ? c->cand_x : f->x;
     s.y = c->cand_valid ? c->cand_y : f->y + f->h + 1;
   }
   const int changed = s.enabled != ctx->ime.enabled || s.restart || s.x != ctx->ime.x ||
-                      s.y != ctx->ime.y;
+                      s.y != ctx->ime.y || pending_end;
   ctx->ime.node = c ? f : NULL;
   ctx->ime.enabled = s.enabled;
   ctx->ime.x = s.x;
   ctx->ime.y = s.y;
+  ctx->ime.end = 0;
   *state = s;
   return changed;
 }

@@ -272,11 +272,14 @@ bool bk_te_delete_selection(BKTextEdit *te);
  * the next change while a field is edited (bk_ctx_arm_timer). */
 bool bk_te_caret_visible(BKTextEdit *te);
 double bk_te_next_toggle(BKTextEdit *te); /* in bk_time() seconds */
-/* Block caret in a textarea blinks like the single-line caret. */
+/* A textarea caret is steady by default, as Blender's is; with blink on it toggles every
+ * blink_interval seconds from the last caret/text change. */
 bool bk_textarea_caret_visible(BKNode *n);
-double bk_textarea_next_blink(BKNode *n); /* 0 when the textarea is not block-caret */
+double bk_textarea_next_blink(BKNode *n); /* 0 when blink is off (no timer to arm) */
 bool bk_textarea_blink_due(BKNode *n, double now); /* the painted blink phase moved */
 bool bk_textarea_ime_allowed(BKNode *n);
+/* Insert an IME commit as typed text: undo step, selection replacement, change event. */
+void bk_textarea_commit_text(BKNode *n, const char *s);
 
 /* -------------------------------------------------------------------- */
 /* Input methods (kit_ime.c). Blender: GHOST_ImeWin32 + the wm/ui IME handlers. */
@@ -665,6 +668,7 @@ struct BKContext {
   struct {
     BKNode *node;
     int enabled, x, y;
+    int end; /* host must still end its IME (an off/on toggle before it polled) */
   } ime;
   BKNode *popups[BK_MAX_POPUPS];
   int npopups;

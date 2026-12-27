@@ -23,6 +23,20 @@ enum { W = 320, H = 260 };
 
 static BKContext *g_ctx;
 static BuiRaster *g_raster;
+static int g_take_keys = 0;
+
+/* A raw-key binding that acts on the key (Tk bind, a host shortcut). */
+static void host_emit(void *data, BKNode *node, int kind, void *ref, double a, double b)
+{
+  (void)data;
+  (void)node;
+  (void)ref;
+  (void)a;
+  (void)b;
+  if (kind == BK_EV_KEY && g_take_keys) {
+    BK_key_taken(g_ctx);
+  }
+}
 
 static void draw(void)
 {
@@ -71,7 +85,11 @@ int main(void)
   BK_node_add(col, num, -1);
   BK_node_add(col, pass, -1);
   BK_node_add(col, area, -1);
+  BK_set_num(area, "events", 1); /* raw keys are offered to the binding first */
   g_ctx = BK_context_new(col);
+  BKHost host = {0};
+  host.emit = host_emit;
+  BK_context_set_host(g_ctx, &host);
   g_raster = BUI_raster_create(W, H);
   draw();
 
@@ -190,6 +208,42 @@ int main(void)
   CHECK(!BK_ime_composing(g_ctx));
   BK_key(g_ctx, "", "Escape", 0); /* Escape belongs to the editor, not a stale IME composition */
   CHECK(strcmp(BK_get_str(area, "value"), "base\xE3\x81\x8Bx") == 0);
+
+  /* -- a raw-key binding that takes the key cannot swallow the disable commit ------------- */
+  BK_set_str(area, "value", "base");
+  BK_textarea_set_ime_enabled(area, 1);
+  click(area, 50); /* not a double click on the previous one */
+  BK_textarea_set_caret(area, 4);
+  BK_ime_state(g_ctx, &s); /* the host now sees this field */
+  ime(BK_IME_COMPOSITION_START, "", "", -1, -1, -1);
+  ime(BK_IME_COMPOSITION, "", "\xE3\x81\x8B", 3, -1, -1); /* "か" */
+  g_take_keys = 1; /* every raw key is acted on before widgets see it */
+  BK_textarea_set_ime_enabled(area, 0);
+  g_take_keys = 0;
+  CHECK(strcmp(BK_get_str(area, "value"), "base\xE3\x81\x8B") == 0); /* typed in anyway */
+  CHECK(BK_undo(g_ctx) == 1);
+  CHECK(strcmp(BK_get_str(area, "value"), "base") == 0); /* the commit is one undo step */
+  CHECK(BK_redo(g_ctx) == 1);
+  CHECK(strcmp(BK_get_str(area, "value"), "base\xE3\x81\x8B") == 0);
+
+  /* -- disable then enable before the host polls: the host still has to end the old IME --- */
+  BK_textarea_set_ime_enabled(area, 1);
+  click(area, 60); /* not a double click either */
+  BK_textarea_set_caret(area, (int)strlen(BK_get_str(area, "value")));
+  BK_ime_state(g_ctx, &s);
+  draw();
+  BK_ime_state(g_ctx, &s);
+  ime(BK_IME_COMPOSITION_START, "", "", -1, -1, -1);
+  ime(BK_IME_COMPOSITION, "", "\xE3\x81\x82", 3, -1, -1); /* "あ" */
+  BK_textarea_set_ime_enabled(area, 0);
+  BK_textarea_set_ime_enabled(area, 1);
+  CHECK(BK_ime_state(g_ctx, &s) == 1);
+  CHECK(s.enabled && s.restart); /* the pending end became a restart */
+  CHECK(strcmp(BK_get_str(area, "value"), "base\xE3\x81\x8B\xE3\x81\x82") == 0);
+  draw();
+  BK_ime_state(g_ctx, &s);
+  CHECK(!s.restart);
+  CHECK(BK_ime_state(g_ctx, &s) == 0); /* consumed once: no repeated end */
 
   BUI_raster_free(g_raster);
   BK_context_free(g_ctx);

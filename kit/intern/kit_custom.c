@@ -275,7 +275,7 @@ void bk_ctx_arm_timer(BKContext *ctx)
       due = t;
     }
   }
-  if (editing && editing->cls == &bk_cls_textarea) { /* a block caret blinks too */
+  if (editing && editing->cls == &bk_cls_textarea) { /* only when its blink option is on */
     const double t = bk_textarea_next_blink(editing);
     if (t > 0.0 && (due == 0.0 || t < due)) {
       due = t;
@@ -323,7 +323,7 @@ void bk_custom_timer(BKContext *ctx)
     any = true;
   }
   if (ctx->focus && ctx->focus->cls == &bk_cls_textarea &&
-      bk_textarea_blink_due(ctx->focus, now)) { /* the caret's blink phase turned over */
+      bk_textarea_blink_due(ctx->focus, now)) { /* a blinking caret's phase turned over */
     bk_invalidate(ctx->focus);
     any = true;
   }
