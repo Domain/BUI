@@ -119,6 +119,10 @@ if(BUI_BUILD_TESTS)
   add_executable(bui_textarea_edit_test tests/textarea_edit_test.c)
   target_link_libraries(bui_textarea_edit_test PRIVATE bui::kit)
   add_test(NAME bui_textarea_edit_test COMMAND bui_textarea_edit_test)
+  # textarea soft wrap: visual rows, logical line numbers and break opportunities
+  add_executable(bui_textarea_wrap_test tests/textarea_wrap_test.c)
+  target_link_libraries(bui_textarea_wrap_test PRIVATE bui::kit)
+  add_test(NAME bui_textarea_wrap_test COMMAND bui_textarea_wrap_test)
   # ... and the Windows host's port of GHOST_ImeWin32 against a real window
   add_executable(bui_ime_win32_test tests/ime_win32_test.c)
   target_link_libraries(bui_ime_win32_test PRIVATE bui::kit)
