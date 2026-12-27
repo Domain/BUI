@@ -390,8 +390,9 @@ so check it before using it. Passing `null` gives the room back: the tab is a
 label again.
 
 A strip that fits is laid out as before; when its tabs outgrow the strip, the
-kit reserves scroll arrows at the ends and scrolls the tabs between them, with
-or without mark callbacks.
+kit scrolls the tabs (the current tab is revealed, and the wheel walks the
+strip). Scroll arrows at the ends are opt-in with `tabs.set("arrows", true)`;
+Blender's headers have no arrow boxes, so they are off by default.
 
 ## Images, video and canvas
 

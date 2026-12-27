@@ -773,8 +773,18 @@ private void testTabs() {
           "the last tab is scrolled into the window");
     check(firstX < box[0], "the first tab is off the left edge");
 
-    // The arrow at the left edge walks the strip towards its first tabs, and a
-    // press in it is not a tab selection.
+    // Scroll arrows are opt-in (Blender's headers have none): by default a
+    // press at the left edge lands on a tab, not on an arrow.
+    narrowContext.press(cast(int) (box[0] + 10), cast(int) (box[1] + 10), 0);
+    narrowContext.release(cast(int) (box[0] + 10), cast(int) (box[1] + 10), 0);
+    narrowContext.render(narrowRaster, true);
+    check(narrow.num("current") != 7, "with no arrows a press at the edge selects a tab");
+
+    // With `arrows` set, the arrow at the left edge walks the strip towards its
+    // first tabs, and a press in it is not a tab selection.
+    narrow.set("arrows", true);
+    narrow.set("current", 7);
+    narrowContext.render(narrowRaster, true);
     const float endX = lastX;
     narrowContext.press(cast(int) (box[0] + 10), cast(int) (box[1] + 10), 0);
     narrowContext.release(cast(int) (box[0] + 10), cast(int) (box[1] + 10), 0);

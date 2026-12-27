@@ -947,18 +947,20 @@ typedef struct TabMarks {
   /* How far the strip is scrolled: a window with more tabs than width shows
    * the ones around the current page, and the wheel moves the rest into view. */
   int scroll;
-  /* The labels' own widths, in whole pixels rounded up (bk_text_in measures the
-   * same way). Measuring the text is the only expensive part of a tab's width
-   * and layout, hit tests, drawing and the strip's content width all read it;
-   * it is kept until the labels, the UI scale or the node's font scale change
-   * -- see tabs_sync_labels. */
-  int *label_w;
-  int label_n;        /* entries in label_w, and the tab count they are for */
+  /* The labels' own widths in pixels, as measured. Measuring the text is the
+   * only expensive part of a tab's width and layout, hit tests, drawing and
+   * the strip's content width all read it; it is kept until the labels, the
+   * UI scale or the node's font scale change -- see tabs_sync_labels. A tab
+   * without marks truncates its measured width, as the kit always did; one
+   * with marks rounds it up so the text box bk_text_in gets fits the label. */
+  float *label_f;
+  int label_n;        /* entries in label_f, and the tab count they are for */
   int label_epoch;    /* bk_epoch() the widths were measured in */
   unsigned label_gen; /* BUI_text_generation() the widths were measured in: a
                        * font added at run time flushes the engine without
                        * moving the epoch, and a new face can be wider */
   float label_scale;  /* the node's font scale they were measured at */
+  int arrows;         /* draw the scroll arrow boxes: opt-in, off by default */
 } TabMarks;
 
 #define TABS_MARKS(n) ((TabMarks *)(n)->ext)
@@ -979,32 +981,44 @@ static int tab_h(BKNode *n)
 {
   const TabMarks *m = TABS_MARKS(n);
   const int mark = m ? BK_MAX(m->icon_w, m->close_w) : 0;
-  return BK_MAX(bk_iround(1.25f * u()), mark + 2);
+  /* Text drawn at the node's own font scale needs a header tall enough for
+   * its line, or the label rectangle clips it top and bottom. Measured at
+   * 1.0 when nothing is scaled, the default header stays 1.25 units. */
+  const float saved = bk_text_scale;
+  bk_text_scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
+  const int text = (int)ceilf(bk_line_height()) + 2; /* the label starts 2px down */
+  bk_text_scale = saved;
+  return BK_MAX(BK_MAX(bk_iround(1.25f * u()), text), mark + 2);
 }
 
 static void tabs_free(BKNode *n)
 {
   TabMarks *m = TABS_MARKS(n);
   if (m) {
-    free(m->label_w);
+    free(m->label_f);
   }
   free(n->ext);
   n->ext = NULL;
 }
 
-/* Measure each label once, in whole pixels rounded up (bk_text_in measures a
- * tab's label the same way), and keep the widths until the labels, the UI
- * scale/face (the measure epoch), the font engine or the node's own font
- * scale change. Every later layout, hit test and draw reads the array instead
- * of measuring the text again: a strip of n tabs costs n measurements per
- * change, not n per call and n^2 in the passes that walk the strip. */
+static bool tabs_marked(const BKNode *n);
+
+/* Measure each label once, as raw pixels, and keep the widths until the
+ * labels, the UI scale/face (the measure epoch), the font engine or the node's
+ * own font scale change. Every later layout, hit test and draw reads the array
+ * instead of measuring the text again: a strip of n tabs costs n measurements
+ * per change, not n per call and n^2 in the passes that walk the strip.
+ *
+ * A strip without marks is drawn at the ambient text scale, as it always was,
+ * so its labels are measured at 1.0; one with marks measures at the node's own
+ * font scale, which is the scale its draw installs. */
 static void tabs_sync_labels(BKNode *n)
 {
   TabMarks *m = tabs_marks(n, true);
   if (!m) {
     return;
   }
-  const float scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
+  const float scale = tabs_marked(n) && n->font_scale > 0.0f ? n->font_scale : 1.0f;
   const int epoch = bk_epoch();
   if (m->label_epoch == epoch && m->label_gen == BUI_text_generation() &&
       m->label_scale == scale && m->label_n == n->items.n)
@@ -1012,9 +1026,9 @@ static void tabs_sync_labels(BKNode *n)
     return;
   }
   if (m->label_n != n->items.n) {
-    free(m->label_w);
-    m->label_w = n->items.n > 0 ? (int *)malloc(sizeof(int) * (size_t)n->items.n) : NULL;
-    if (n->items.n > 0 && !m->label_w) {
+    free(m->label_f);
+    m->label_f = n->items.n > 0 ? (float *)malloc(sizeof(float) * (size_t)n->items.n) : NULL;
+    if (n->items.n > 0 && !m->label_f) {
       m->label_n = 0;
       m->label_epoch = 0;
       m->label_gen = 0;
@@ -1025,7 +1039,7 @@ static void tabs_sync_labels(BKNode *n)
   const float saved = bk_text_scale;
   bk_text_scale = scale; /* the face a draw and a measure install for this node */
   for (int k = 0; k < n->items.n; k++) {
-    m->label_w[k] = (int)ceilf(bk_text_width(n->items.v[k], -1, false));
+    m->label_f[k] = bk_text_width(n->items.v[k], -1, false);
   }
   bk_text_scale = saved;
   m->label_epoch = epoch;
@@ -1107,32 +1121,40 @@ typedef struct TabBox {
   bool has_close;
 } TabBox;
 
-/* One label's width in whole pixels rounded up (the cached figure, or a direct
- * measure if the cache could not hold the strip). */
-static int tab_label_w(BKNode *n, int k)
+/* One label's measured width (the cached figure, or a direct measure if the
+ * cache could not hold the strip). */
+static float tab_label_f(BKNode *n, int k)
 {
   tabs_sync_labels(n);
   const TabMarks *m = TABS_MARKS(n);
   if (m && k >= 0 && k < m->label_n) {
-    return m->label_w[k];
+    return m->label_f[k];
   }
   const char *s = (k >= 0 && k < n->items.n) ? n->items.v[k] : NULL;
   const float saved = bk_text_scale;
-  bk_text_scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
-  const int w = (int)ceilf(bk_text_width(s, -1, false));
+  bk_text_scale = tabs_marked(n) && n->font_scale > 0.0f ? n->font_scale : 1.0f;
+  const float w = bk_text_width(s, -1, false);
   bk_text_scale = saved;
   return w;
 }
 
+/* A marked tab's label box rounds the measurement up: bk_text_in measures a
+ * label in whole pixels, and the box has to hold it whole. */
+static int tab_label_w(BKNode *n, int k)
+{
+  return (int)ceilf(tab_label_f(n, k));
+}
+
 static int tab_width(BKNode *n, int k)
 {
-  /* bk_text_in measures the label in whole pixels; reserve the same number,
-   * rounding up, or a fractional width would truncate a label that fits. */
-  const int text = tab_label_w(n, k);
+  const float measured = tab_label_f(n, k);
   const TabMarks *m = TABS_MARKS(n); /* after the sync: it may have created the record */
   if (!tabs_marked(n)) {
-    return text + 2 * u();
+    /* A strip with no marks keeps the width the kit always gave it:
+     * trunc(measured) + 2u, so tabs do not move by a pixel. */
+    return (int)measured + 2 * u();
   }
+  const int text = (int)ceilf(measured);
   int w = tab_pad_l() + text + tab_pad_r();
   if (m->icon) {
     w += m->icon_w + tab_gap();
@@ -1193,6 +1215,12 @@ static int tabs_content_w(BKNode *n)
  * hide every tab and reject every hit. */
 static int tabs_arrow_w(BKNode *n)
 {
+  const TabMarks *m = TABS_MARKS(n);
+  /* Blender's headers scroll through the view2d and have no arrow boxes: the
+   * boxes are an extra, off unless the host asks for them with `arrows`. */
+  if (!m || !m->arrows) {
+    return 0;
+  }
   if (tabs_content_w(n) <= n->w) {
     return 0;
   }
@@ -1278,12 +1306,12 @@ static void tabs_arrange(BKNode *n)
   const int th = tab_h(n);
   /* A resize, or a tab closing under a scrolled strip, can leave the current
    * page outside the window; arrange is where every relayout passes through. */
+  const int scroll_before = tabs_scroll(n);
   tabs_reveal(n);
-  /* Reveal can scroll the strip under a stationary pointer, and a label that
-   * grew moves the tabs themselves: the stored hot index would highlight
-   * whatever lands under it on the next draw. Ask the pointer again, but only
-   * when it was on the strip (an overlay above us must not light a tab). */
-  if (n->hot != -1) {
+  /* Only a reveal that actually moved the strip can bring a different tab
+   * under a stationary pointer; every other relayout leaves the stored hot
+   * index alone, exactly as before the scrolling existed. */
+  if (tabs_scroll(n) != scroll_before && n->hot != -1) {
     BKContext *ctx = BK_node_context(n);
     if (ctx) {
       tabs_hot_recheck(n, ctx->pointer_x, ctx->pointer_y);
@@ -1626,8 +1654,12 @@ static void tabs_draw_tree(BKNode *n)
   /* The labels are measured at the node's own font scale (tabs_sync_labels),
    * so draw them at that scale too: a draw_tree class is called before
    * draw_tree_in installs one. The children below install their own. */
+  /* A strip without marks draws at the ambient scale, as it always did; a
+   * marked strip draws at the scale its labels were measured at. */
   const float saved_scale = bk_text_scale;
-  bk_text_scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
+  if (tabs_marked(n)) {
+    bk_text_scale = n->font_scale > 0.0f ? n->font_scale : 1.0f;
+  }
   /* The header can be taller than the node the layout gave it (a large mark):
    * clip it to the node, so it does not paint over the page below. */
   bk_clip_push(n->x, n->y, n->w, BK_MIN(th, n->h));
@@ -1704,9 +1736,31 @@ void BK_tabs_set_tab_close(BKNode *tabs, int size, BKTabMarkFn draw, void *user)
   bk_invalidate(tabs);
 }
 
+/* `arrows` (0 default, 1 on): draw the two scroll arrow boxes at the ends of
+ * an overflowing strip. Off, the strip scrolls without boxes, as a Blender
+ * header does. */
+static int tabs_set_num(BKNode *n, const char *key, double v)
+{
+  if (strcmp(key, "arrows") != 0) {
+    return 0;
+  }
+  TabMarks *m = tabs_marks(n, true);
+  if (!m) {
+    return 1;
+  }
+  const int on = v != 0.0 ? 1 : 0;
+  if (m->arrows != on) {
+    m->arrows = on;
+    bk_relayout(n);
+    bk_invalidate(n);
+  }
+  return 1;
+}
+
 const BKClass bk_cls_tabs = {.name = "tabs", .a11y_role = BK_ROLE_TAB_LIST,
                              .a11y_item = tabs_a11y_item,
                              .a11y_do = tabs_a11y_do,
+                             .set_num = tabs_set_num,
                              .draw_tree = tabs_draw_tree,
                              .flags = CLS_INTERACTIVE,
                              .measure = tabs_measure,
