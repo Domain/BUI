@@ -110,3 +110,10 @@ func (c *Context) OpenPie(title string, items []MenuItem, x, y int) {
 		C.BK_open_pie(c.h, m.p, C.int(len(items)), t, C.int(x), C.int(y))
 	})
 }
+
+// SetMenuWheelRows sets how many rows one wheel notch walks a scrolling menu
+// (1 by default: UI_UNIT_Y per notch, as Blender's popup scrolling steps).
+func SetMenuWheelRows(rows int) { C.BK_set_menu_wheel_rows(C.int(rows)) }
+
+// MenuWheelRows is how many rows one wheel notch walks a scrolling menu.
+func MenuWheelRows() int { return int(C.BK_menu_wheel_rows()) }

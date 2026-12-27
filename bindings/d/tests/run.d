@@ -9,6 +9,7 @@ import bui;
 import bui.internal.util : cslice;
 import core.memory : GC;
 import core.thread : Thread;
+import core.time : dur;
 import std.file : read;
 import std.path : buildPath, dirName;
 import std.stdio : writeln;
@@ -512,11 +513,18 @@ private void testMenus() {
     check(context.popupCount() == 0, "menu closed after picking");
 
     // Ten rows in a 120px window: the menu stops at the window edge and
-    // scrolls instead of losing its last rows. The down button walks one
-    // windowful, and a press on it is never a row.
+    // scrolls instead of losing its last rows. Like Blender it shows scroll
+    // arrows at the clipped ends and scrolls while one is hovered; the thin
+    // scrollbar is an option on the menu node.
     auto tallRoot = new Node("frame");
     auto tallContext = new Context(tallRoot);
     auto tallRaster = new Raster(240, 120);
+    int schedCalls, schedMs, schedTimer;
+    tallContext.setHost(Host(schedule: (int ms, int timer) {
+        ++schedCalls;
+        schedMs = ms;
+        schedTimer = timer;
+    }));
     tallContext.openMenu(tallRoot, [new MenuItem("One", {}), new MenuItem("Two", {}),
                                      new MenuItem("Three", {}), new MenuItem("Four", {}),
                                      new MenuItem("Five", {}), new MenuItem("Six", {}),
@@ -540,6 +548,14 @@ private void testMenus() {
     tallContext.render(tallRaster, true);
     check(tallContext.menuRowRect(tallMenu, 0)[1] == row0[1] - row0[3],
           "one wheel notch scrolls a menu by one row");
+    // Blender ignores the wheel while a modifier is held.
+    for (int m = BK_SHIFT; m <= BK_ALT; m <<= 1) {
+        tallContext.wheel(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] / 2), -1,
+                          cast(int) m);
+    }
+    tallContext.render(tallRaster, true);
+    check(tallContext.menuRowRect(tallMenu, 0)[1] == row0[1] - row0[3],
+          "a modified wheel leaves the menu where it is");
     BK_set_menu_wheel_rows(3);
     check(BK_menu_wheel_rows() == 3, "the menu wheel step is readable");
     tallContext.wheel(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] / 2), 1, 0);
@@ -558,6 +574,36 @@ private void testMenus() {
     check(tallContext.menuRowRect(tallMenu, 0)[1] == row0[1],
           "an extreme wheel step back returns to the top");
     BK_set_menu_wheel_rows(1);
+
+    // Default look: hovering the bottom clip arrow arms the scroll timer, and
+    // its tick walks one row; leaving the arrow stops it.
+    schedCalls = 0;
+    schedMs = 0;
+    schedTimer = 0;
+    tallContext.motion(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] - 6), 0);
+    check(schedCalls == 1 && schedTimer == -1 && schedMs > 0 && schedMs <= 150,
+          "hovering a scroll arrow arms the frame timer");
+    Thread.sleep(dur!"msecs"(120));
+    tallContext.timer(-1);
+    tallContext.render(tallRaster, true);
+    check(tallContext.menuRowRect(tallMenu, 0)[1] == row0[1] - row0[3],
+          "hovering the bottom scroll arrow scrolls one row per tick");
+    tallContext.motion(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] / 2), 0);
+    Thread.sleep(dur!"msecs"(120));
+    tallContext.timer(-1);
+    tallContext.render(tallRaster, true);
+    check(tallContext.menuRowRect(tallMenu, 0)[1] == row0[1] - row0[3],
+          "leaving the scroll arrow stops the auto-scroll");
+    // Back to the top, then opt into the thin scrollbar instead.
+    tallContext.wheel(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] / 2), 1, 0);
+    tallContext.render(tallRaster, true);
+    check(tallMenu.num("scrollbar") == 0, "menus use Blender's scroll arrows by default");
+    tallMenu.set("scrollbar", true);
+    check(tallMenu.num("scrollbar") == 1, "the scrollbar option is readable");
+    tallContext.render(tallRaster, true);
+    schedCalls = 0;
+    tallContext.motion(cast(int) (box[0] + box[2] / 2), cast(int) (box[1] + box[3] - 6), 0);
+    check(schedCalls == 0, "the scrollbar option replaces the clip arrows");
     tallContext.press(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + 20), 0);
     tallContext.motion(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + box[3] - 8), 0);
     tallContext.release(cast(int) (box[0] + box[2] - 7), cast(int) (box[1] + box[3] - 8), 0);
