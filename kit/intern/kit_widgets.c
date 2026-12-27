@@ -1051,12 +1051,12 @@ static bool wheel_over_popup(const BKNode *n, const BKEvent *e)
 
 static int tabs_wheel(BKNode *n, BKEvent *e)
 {
-  /* The wheel is offered to every ancestor of what is under the pointer: a
-   * page below the strip must not scroll the strip (or, with Ctrl, switch
-   * tabs) just because the page had nothing left to consume. */
-  if (e->y >= n->y + tab_h() || wheel_over_popup(n, e)) {
-    return 0;
+  if (wheel_over_popup(n, e)) {
+    return 0; /* the open popup owns the wheel, as in sidetabs_wheel */
   }
+  /* Ctrl+wheel switches tabs anywhere over the region, the way Blender's
+   * handle_panel_category_cycling does; the pointer need not be on the strip.
+   * A plain wheel is left to whatever is under it. */
   if (EV_CTRL(e)) {
     tabs_select(n, n->current - (e->delta > 0 ? 1 : -1));
     return 1;
@@ -1251,16 +1251,16 @@ static int sidetabs_move(BKNode *n, BKEvent *e)
 
 static int sidetabs_wheel(BKNode *n, BKEvent *e)
 {
-  /* Only over the tab column: the page to its right owns its own wheel, and
-   * a popup covering the column keeps it. */
-  if (e->x >= n->x + side_bar_w()) {
-    return 0;
-  }
   if (wheel_over_popup(n, e)) {
-    return 1; /* the open popup owns the wheel over the column: no tab change, no bubbling */
+    return 0; /* the open popup owns the wheel, as in tabs_wheel */
   }
-  tabs_select(n, n->current - (e->delta > 0 ? 1 : -1));
-  return 1;
+  /* Ctrl+wheel works anywhere over the region, as it always did; a plain
+   * wheel only over the tab column, so the page to its right keeps its own. */
+  if (EV_CTRL(e) || e->x < n->x + side_bar_w()) {
+    tabs_select(n, n->current - (e->delta > 0 ? 1 : -1));
+    return 1;
+  }
+  return 0;
 }
 
 static void sidetabs_draw(BKNode *n)
