@@ -117,6 +117,8 @@ int BK_ime_event(BKContext *ctx, int type, const BKImeEvent *e)
     return 0;
   }
   static const BKImeEvent none = {"", "", -1, -1, -1};
+  ctx->in_input++; /* composition edits are input edits: they record undo steps */
+  int handled = 1;
   switch (type) {
     case BK_IME_COMPOSITION_START:
       c->composing = true;
@@ -126,6 +128,12 @@ int BK_ime_event(BKContext *ctx, int type, const BKImeEvent *e)
         bk_te_delete_selection(f->edit);
       }
       else {
+        int a, b;
+        if (BK_textarea_selection(f, &a, &b)) {
+          /* The selection removal opens the composition's undo group; the
+           * commit joins it instead of starting another step. */
+          ctx->interaction += BK_UNDO_BURST_SPAN + 1;
+        }
         bk_textarea_delete_selection(f);
       }
       break;
@@ -145,7 +153,12 @@ int BK_ime_event(BKContext *ctx, int type, const BKImeEvent *e)
       bk_ime_comp_set(c, &none);
       break;
     default:
-      return 0;
+      handled = 0;
+      break;
+  }
+  ctx->in_input--;
+  if (!handled) {
+    return 0;
   }
   bk_invalidate(f);
   return 1;
@@ -155,14 +168,18 @@ void bk_ime_commit(BKContext *ctx)
 {
   BKNode *f = ctx->focus;
   BKImeComp *c = bk_ime_comp(f);
-  if (c && c->composing && c->len > 0) {
-    char *s = (char *)malloc((size_t)c->len + 1);
-    if (!s) {
-      return; /* keep the composition: the preedit is not lost */
-    }
-    memcpy(s, c->text, (size_t)c->len + 1);
+  if (c && c->composing && c->len > 0 && c->text) {
+    /* Take the composition buffer instead of copying it: clearing the composition
+     * frees c->text, and the node may be freed by a change listener while the
+     * commit runs. The taken buffer stays valid until it is freed below. */
+    char *s = c->text;
+    c->text = NULL;
+    c->cap = 0;
+    c->len = 0;
+    c->cursor = -1;
+    c->sel_start = -1;
+    c->sel_end = -1;
     c->composing = false;
-    bk_ime_comp_set(c, &(BKImeEvent){"", "", -1, -1, -1});
     if (f->cls == &bk_cls_textarea) {
       /* Straight into the node: a modal tool or a raw-key binding taking the key
        * would otherwise drop the preedit in BK_key. */

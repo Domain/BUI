@@ -491,11 +491,29 @@ static bool ta_blinks(const TAData *t)
 }
 
 /* Whether the caret is painted at all: the browser look hides it while text
- * is selected, Blender's text field draws it during a selection. */
+ * is selected, Blender's text field draws it during a selection. In both looks
+ * only the visible line range paints it. */
 static bool ta_caret_paints(BKNode *n)
 {
   int a, b;
-  return !(BK_HTML(n) && BK_textarea_selection(n, &a, &b));
+  if (BK_HTML(n) && BK_textarea_selection(n, &a, &b)) {
+    return false;
+  }
+  const TAData *t = TAR(n);
+  if (!t || t->nlines <= 0 || !t->lines) {
+    return false;
+  }
+  int scroll = BK_CLAMP(t->scroll, 0, BK_MAX(0, t->nlines - 1));
+  if (BK_HTML(n) && ta_wraps(n)) { /* the browser draw clamps the scroll to the last page */
+    scroll = BK_MIN(scroll, BK_MAX(0, t->nlines - visible_lines(n)));
+  }
+  const int line = line_of(t, BK_CLAMP(t->caret, 0, t->len));
+  if (line < scroll) {
+    return false;
+  }
+  const int py = BK_HTML(n) ? ta_ins(n, 0) : bk_pad() / 2;
+  const int y = n->y + py + (line - scroll) * ta_line_h(n);
+  return y <= n->y + n->h;
 }
 
 void BK_textarea_set_caret_blink(BKNode *n, int enabled)
@@ -763,10 +781,16 @@ void bk_textarea_commit_text(BKNode *n, const char *s)
   }
   BKContext *ctx = bk_ctx(n);
   if (ctx) {
+    /* A composition that removed a selection already opened its undo group;
+     * otherwise the commit opens one, apart from the typing before it. */
+    const bool open = ctx->undo_pos > 0 && ctx->undo_pos == ctx->nundo &&
+                      ctx->undo[ctx->undo_pos - 1].node == n &&
+                      ctx->undo[ctx->undo_pos - 1].kind == 1 &&
+                      ctx->undo[ctx->undo_pos - 1].interaction == ctx->interaction;
     ctx->in_input++;
-    /* A commit is an edit of its own: step past the typing merge span before
-     * recording so it opens a new undo group... */
-    ctx->interaction += BK_UNDO_BURST_SPAN + 1;
+    if (!open) {
+      ctx->interaction += BK_UNDO_BURST_SPAN + 1;
+    }
   }
   bk_undo_record(n, 1);
   delete_selection(n);

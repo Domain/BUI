@@ -893,6 +893,38 @@ int bk_value_wheel(BKNode *n, BKEvent *e)
   return 0;
 }
 
+static bool node_reachable(const BKNode *from, const BKNode *n)
+{
+  if (from == n) {
+    return true;
+  }
+  for (int i = 0; i < from->nkids; i++) {
+    if (node_reachable(from->kids[i], n)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* Whether `n` is still part of the context's tree: a change or finish callback
+ * may have freed the incoming node while the old field was being committed. */
+static bool node_live(const BKContext *ctx, const BKNode *n)
+{
+  if (!ctx || !n) {
+    return false;
+  }
+  if ((ctx->root && node_reachable(ctx->root, n)) ||
+      (ctx->header && node_reachable(ctx->header, n))) {
+    return true;
+  }
+  for (int i = 0; i < ctx->npopups; i++) {
+    if (node_reachable(ctx->popups[i], n)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void bk_begin_edit(BKNode *n, const char *text, bool select_all)
 {
   BKContext *ctx = bk_ctx(n);
@@ -902,6 +934,9 @@ void bk_begin_edit(BKNode *n, const char *text, bool select_all)
     ctx->focus = NULL;
     if (f && f->cls->finish_edit) { /* a change listener may have freed the old field */
       f->cls->finish_edit(f, true);
+    }
+    if (!node_live(ctx, n)) {
+      return; /* a listener freed the field taking focus: do not touch it */
     }
   }
   bk_te_free(n->edit);

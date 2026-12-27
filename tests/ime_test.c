@@ -269,6 +269,51 @@ int main(void)
   CHECK(!s.restart);
   CHECK(BK_ime_state(g_ctx, &s) == 0); /* consumed once: no repeated end */
 
+  /* -- selection removed at composition start is part of the commit's undo step ----------- */
+  BK_set_str(area, "value", "abcd");
+  BK_textarea_set_ime_enabled(area, 1);
+  click(area, 50);
+  BK_ime_state(g_ctx, &s);
+  int u0 = BK_undo_depth(g_ctx, NULL);
+  BK_textarea_set_selection(area, 1, 3);
+  ime(BK_IME_COMPOSITION_START, "", "", -1, -1, -1);
+  CHECK(strcmp(BK_get_str(area, "value"), "ad") == 0);
+  ime(BK_IME_COMPOSITION, "", "x", 1, -1, -1);
+  BK_textarea_set_ime_enabled(area, 0);
+  CHECK(strcmp(BK_get_str(area, "value"), "axd") == 0);
+  CHECK(BK_undo_depth(g_ctx, NULL) == u0 + 1); /* one step: the selection removal and the commit */
+  CHECK(BK_undo(g_ctx) == 1);
+  CHECK(strcmp(BK_get_str(area, "value"), "abcd") == 0);
+  CHECK(BK_redo(g_ctx) == 1);
+  CHECK(strcmp(BK_get_str(area, "value"), "axd") == 0);
+  /* typing after the composition starts its own undo group */
+  BK_textarea_set_ime_enabled(area, 1);
+  BK_textarea_set_caret(area, 3);
+  BK_key(g_ctx, "q", "q", 0);
+  CHECK(strcmp(BK_get_str(area, "value"), "axdq") == 0);
+  CHECK(BK_undo(g_ctx) == 1);
+  CHECK(strcmp(BK_get_str(area, "value"), "axd") == 0);
+  CHECK(BK_undo(g_ctx) == 1);
+  CHECK(strcmp(BK_get_str(area, "value"), "abcd") == 0);
+  /* typing before the composition is a separate step from the composition itself */
+  BK_set_str(area, "value", "ab");
+  BK_textarea_set_ime_enabled(area, 1);
+  click(area, 55);
+  BK_ime_state(g_ctx, &s);
+  BK_textarea_set_caret(area, 2);
+  BK_key(g_ctx, "z", "z", 0);
+  CHECK(strcmp(BK_get_str(area, "value"), "abz") == 0);
+  BK_textarea_set_selection(area, 1, 2);
+  ime(BK_IME_COMPOSITION_START, "", "", -1, -1, -1);
+  CHECK(strcmp(BK_get_str(area, "value"), "az") == 0);
+  ime(BK_IME_COMPOSITION, "", "y", 1, -1, -1);
+  BK_textarea_set_ime_enabled(area, 0);
+  CHECK(strcmp(BK_get_str(area, "value"), "ayz") == 0);
+  CHECK(BK_undo(g_ctx) == 1);
+  CHECK(strcmp(BK_get_str(area, "value"), "abz") == 0); /* composition undone, typing stays */
+  CHECK(BK_undo(g_ctx) == 1);
+  CHECK(strcmp(BK_get_str(area, "value"), "ab") == 0); /* the typing before is its own step */
+
   /* -- a view listener that frees the field during the disable commit ---------------------- */
   BK_set_str(area, "value", "base");
   BK_textarea_set_ime_enabled(area, 1);

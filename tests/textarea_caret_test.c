@@ -139,6 +139,33 @@ int main(void)
   BK_timer(g_ctx, -1);
   CHECK(g_sched_calls == 1);
 
+  /* a caret scrolled out of the visible lines does not drive blink wakeups */
+  BK_set_num(area, "html", 0);
+  BK_set_num(area, "rows", 3);
+  BK_set_str(area, "value", "l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11");
+  BK_textarea_set_caret_blink(area, 1);
+  BK_textarea_set_caret_blink_interval(area, 0.25);
+  click(area, 50);
+  BK_textarea_set_caret(area, 0); /* caret on the first line */
+  draw();
+  int ar[4];
+  BK_node_rect(area, ar);
+  const int acx = ar[0] + ar[2] / 2, acy = ar[1] + ar[3] / 2;
+  BK_wheel(g_ctx, acx, acy, -1, 0);
+  BK_wheel(g_ctx, acx, acy, -1, 0);
+  BK_wheel(g_ctx, acx, acy, -1, 0);
+  BK_wheel(g_ctx, acx, acy, -1, 0);
+  g_sched_calls = 0;
+  draw();
+  CHECK(g_sched_calls == 0); /* the caret line scrolled above the visible range */
+  BK_wheel(g_ctx, acx, acy, 1, 0);
+  BK_wheel(g_ctx, acx, acy, 1, 0);
+  BK_wheel(g_ctx, acx, acy, 1, 0);
+  BK_wheel(g_ctx, acx, acy, 1, 0);
+  g_sched_calls = 0;
+  draw();
+  CHECK(g_sched_calls == 1); /* back in view: the blink timer is armed again */
+
   BUI_raster_free(g_raster);
   BK_context_free(g_ctx);
   BK_node_free(col);
