@@ -512,6 +512,54 @@ private void testMenus() {
     check(clicks == 1, "menu callback");
     check(context.popupCount() == 0, "menu closed after picking");
 
+    // A short menu that fits stays at its requested anchor instead of being
+    // pushed up by the clipped-menu reserve.
+    auto fitRoot = new Node("frame");
+    auto fitContext = new Context(fitRoot);
+    auto fitRaster = new Raster(240, 120);
+    fitContext.openMenu(fitRoot, [new MenuItem("One", {})], null, 10, 90);
+    fitContext.render(fitRaster, true);
+    check(fitContext.popupCount() == 1, "short menu opened");
+    auto fitMenu = fitContext.popup(0);
+    const fitBox = fitMenu.rect();
+    check(fitBox[1] == 90, "a fitting menu stays at its anchor");
+
+    // Ten rows in a 100px window: the clipped menu keeps a complete row
+    // between both arrows at any scroll alignment.
+    auto clipRoot = new Node("frame");
+    auto clipContext = new Context(clipRoot);
+    auto clipRaster = new Raster(240, 100);
+    clipContext.openMenu(clipRoot, [new MenuItem("One", {}), new MenuItem("Two", {}),
+                                    new MenuItem("Three", {}), new MenuItem("Four", {}),
+                                    new MenuItem("Five", {}), new MenuItem("Six", {}),
+                                    new MenuItem("Seven", {}), new MenuItem("Eight", {}),
+                                    new MenuItem("Nine", {}), new MenuItem("Ten", {})],
+                          null, 10, 10);
+    clipContext.render(clipRaster, true);
+    auto clipMenu = clipContext.popup(0);
+    const clipBox0 = clipMenu.rect();
+    clipContext.wheel(cast(int) (clipBox0[0] + clipBox0[2] / 2),
+                      cast(int) (clipBox0[1] + clipBox0[3] / 2), -1, 0);
+    clipContext.render(clipRaster, true);
+    const clipBox = clipMenu.rect();
+    const clipRow = clipContext.menuRowRect(clipMenu, 0);
+    const int clipRowH = clipRow[3];
+    const int clipPad = cast(int) (0.2f * unit() + 0.5f);
+    int clipBand = cast(int) (0.7f * unit() + 0.5f);
+    if (clipBand < 1) {
+        clipBand = 1;
+    }
+    const int viewTop = clipBox[1] + clipPad + clipBand;
+    const int viewBot = clipBox[1] + clipBox[3] - clipPad - clipBand;
+    bool fullRow = false;
+    for (int i = 0; i < 10; i++) {
+        auto rr = clipContext.menuRowRect(clipMenu, i);
+        if (rr[1] >= viewTop && rr[1] + rr[3] <= viewBot) {
+            fullRow = true;
+        }
+    }
+    check(fullRow, "a complete row stays visible between the clip arrows");
+
     // Ten rows in a 120px window: the menu stops at the window edge and
     // scrolls instead of losing its last rows. Like Blender it shows scroll
     // arrows at the clipped ends and scrolls while one is hovered; the thin

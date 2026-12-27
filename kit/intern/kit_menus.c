@@ -91,6 +91,7 @@ static BKMenuSpec *menu_items(BKNode *n, int *r_count);
 static void menu_popup_clip(BKNode *p, int *h);
 static void menu_fit_height(BKNode *p, int y, int win_h, int *h);
 static int menu_min_height(BKNode *p);
+static int menu_place_min(BKNode *p, int h);
 static int menu_content_height(BKNode *n);
 static int menu_arrow_band(void);
 static void menu_ensure_hot(BKNode *n);
@@ -146,7 +147,7 @@ void bk_popup_place(BKNode *p, int win_w, int win_h)
        * the top of the window. Only flip when there is no room below for even
        * one row. */
       const int below = win_h - y;
-      const int need = (p->cls == &bk_cls_menu && !BK_HTML(p)) ? menu_min_height(p) : h;
+      const int need = (p->cls == &bk_cls_menu && !BK_HTML(p)) ? menu_place_min(p, h) : h;
       if (y >= h) {
         y -= h;
       } else if (below < need) {
@@ -171,7 +172,7 @@ void bk_popup_place(BKNode *p, int win_w, int win_h)
   /* A menu with room for less than one row cannot be used: slide it up until
    * one row, its padding, and its title fit. */
   if (p->cls == &bk_cls_menu && !BK_HTML(p)) {
-    const int minh = menu_min_height(p);
+    const int minh = menu_place_min(p, h);
     if (win_h - y < minh) {
       y = BK_MAX(0, win_h - minh);
     }
@@ -341,12 +342,21 @@ static int menu_content_height(BKNode *n)
   return h;
 }
 
-/* At least one row, with its padding and title. A scrolled menu shows an arrow
- * band at each clipped end, so both bands are reserved: when the view reaches
- * the bottom and both arrows show, a row still fits between them. */
+/* At least one complete row at any scroll alignment between both arrows, with
+ * its padding and title. A scrolled menu shows an arrow band at each clipped
+ * end; reserving 2 * row - 1 px of viewport means no offset can leave only
+ * partial rows between the bands. */
 static int menu_min_height(BKNode *n)
 {
-  return 2 * menu_pad_blender() + menu_title_h(n) + 2 * menu_arrow_band() + menu_row_h(n);
+  return 2 * menu_pad_blender() + menu_title_h(n) + 2 * menu_arrow_band() +
+         2 * menu_row_h(n) - 1;
+}
+
+/* Placement only needs the reserve for menus that actually clip; a menu whose
+ * natural height is smaller fits at its requested anchor and stays there. */
+static int menu_place_min(BKNode *p, int h)
+{
+  return BK_MIN(menu_min_height(p), h);
 }
 
 /* Blender clips a menu taller than the window and draws a scroll arrow at each
