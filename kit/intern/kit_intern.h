@@ -162,11 +162,11 @@ void bk_widget_state_menu_item(BKWCol *wcol, const BKWCol *theme, const BKWCol *
 /* Whether the theme's hover fill is what a menu row is painted with. bk_widget_state_menu_item
  * reaches its hover branch only for an enabled, hovered row that is not the menu's current
  * value -- a disabled row keeps the derived fill, a selected one keeps its selected colours.
- * Both painters ask this before they drop the option button for a bare tick, so the look
- * cannot drift from the fill that justifies it. */
+ * Both painters ask this before they swap the option button for Blender's checkbox icon
+ * in the row's ink, so the look cannot drift from the fill that justifies it. */
 bool bk_menu_row_hover_filled(int state, bool enabled);
-/* The menu row's check mark: a tick in `ink` on a row the theme painted (non-NULL), else the
- * option button. The live menu and the immediate-mode menu item both draw it here. */
+/* The menu row's check mark: Blender's checkbox icon in `ink` on a row the theme painted
+ * (non-NULL), else the option button. The live menu and the immediate-mode menu item draw it here. */
 void bk_menu_check_icon(float cx, float cy, bool on, const uchar *ink);
 void bk_widget_active_color(BKWCol *wcol);
 float bk_widget_radius(const BKWCol *wcol);

@@ -460,19 +460,19 @@ bool bk_menu_row_hover_filled(int state, bool enabled)
  * (kit_menus.c) and the immediate-mode menu item both call this.
  *
  * `ink` is the row's text colour when the theme painted the row's background
- * (bk_menu_row_hover_filled): then the option button's own box would be a
- * white square in the middle of the fill, and a checked row keeps only the
- * tick in the row's ink. Everywhere else - no fill named, a disabled row, the
- * menu's current value - the option button stays, as it always was. */
+ * (bk_menu_row_hover_filled): then the row keeps Blender's checkbox icon
+ * (CHECKBOX_HLT / CHECKBOX_DEHLT) in the row's ink, sized like the option
+ * button it replaces, instead of the option button whose own box would be a
+ * white square in the middle of the fill. Everywhere else - no fill named, a
+ * disabled row, the menu's current value - the option button stays, as it
+ * always was. */
 void bk_menu_check_icon(float cx, float cy, bool on, const uchar *ink)
 {
+  const int s = bk_iround(0.6f * bk_unit());
   if (ink) {
-    if (on) {
-      bk_icon(bk_icons_lookup("CHECKMARK"), cx, cy, ink, 1.0f, 0);
-    }
+    bk_icon(bk_icons_lookup(on ? "CHECKBOX_HLT" : "CHECKBOX_DEHLT"), cx, cy, ink, 1.0f, (float)s);
     return;
   }
-  const int s = bk_iround(0.6f * bk_unit());
   BKRect r = bk_rect((int)(cx - s * 0.5f), (int)(cy - s * 0.5f), s, s);
   BKWCol w;
   bk_widget_state(&w, &bk_theme.option, on ? ST_SELECT : 0);

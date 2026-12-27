@@ -709,8 +709,8 @@ static void menu_draw(BKNode *n)
     if (icons) {
       const float cx = tx + bk_icon_size() * 0.5f - 0.1f * uu;
       if (it->checked >= 0) {
-        /* The tick in the row's ink only on a row the theme fills; everywhere
-         * else the option button stays, as it was before the hover keys. */
+        /* On a row the theme fills the checkbox icon goes in the row's ink;
+         * everywhere else the option button stays, as it was before the hover keys. */
         const bool hot = bk_menu_row_hover_filled(st, it->enabled);
         bk_menu_check_icon(cx, ry + rh * 0.5f, it->checked > 0, hot ? w.text : NULL);
       }
