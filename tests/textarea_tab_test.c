@@ -70,9 +70,35 @@ int main(void)
   CHECK(gapAfterText > gap4 * 1.5f && gapAfterText < gap4 * 2.5f);
 
   BK_textarea_set_tab_size(area, 0);
-  CHECK(BK_textarea_tab_size(area) == 1);
+  CHECK(BK_textarea_tab_size(area) == 2);
   BK_textarea_set_tab_size(area, 99);
-  CHECK(BK_textarea_tab_size(area) == 16);
+  CHECK(BK_textarea_tab_size(area) == 8);
+
+  /* A tab expands to the next tab stop, not a fixed width: 'a\tb\tc' aligns on columns. */
+  BK_set_str(area, "value", "a\tb");
+  BK_textarea_set_tab_size(area, 4);
+  float t1x, t2x, ty, th;
+  BK_textarea_pos(area, 1, &t1x, &ty, &th);
+  BK_textarea_pos(area, 2, &t2x, &ty, &th);
+  const float tab_at1 = t2x - t1x; /* column 1 -> stop 4: 3 columns */
+  BK_set_str(area, "value", "ab\tc");
+  BK_textarea_set_tab_size(area, 4);
+  BK_textarea_pos(area, 2, &t1x, &ty, &th);
+  BK_textarea_pos(area, 3, &t2x, &ty, &th);
+  const float tab_at2 = t2x - t1x; /* column 2 -> stop 4: 2 columns */
+  CHECK(tab_at1 > tab_at2 * 1.3f && tab_at1 < tab_at2 * 1.7f);
+
+  /* At size 2 a tab in column 0 spans two columns and a tab in column 1 spans one. */
+  BK_textarea_set_tab_size(area, 2);
+  BK_set_str(area, "value", "\tb");
+  BK_textarea_pos(area, 0, &t1x, &ty, &th);
+  BK_textarea_pos(area, 1, &t2x, &ty, &th);
+  const float tab_col0 = t2x - t1x;
+  BK_set_str(area, "value", "a\tb");
+  BK_textarea_pos(area, 1, &t1x, &ty, &th);
+  BK_textarea_pos(area, 2, &t2x, &ty, &th);
+  const float tab_col1 = t2x - t1x;
+  CHECK(tab_col0 > tab_col1 * 1.8f && tab_col0 < tab_col1 * 2.2f);
 
   /* A growing HTML field's cached natural height must follow its tab width. */
   BK_textarea_set_tab_size(grow, 1);
