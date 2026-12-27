@@ -4192,13 +4192,30 @@ static void undo_entry_free(BKUndo *u)
   memset(u, 0, sizeof(*u));
 }
 
+/* A cached redo snapshot describes the node as it was when the undo cycle began; any new edit
+ * to that node makes it stale, even when the edit is not recorded as its own entry. Edits made
+ * while replaying undo/redo (ctx->in_undo) are excluded: the snapshots prepared before replay
+ * must survive replay callbacks that rewrite another node. */
+static void undo_clear_redo_ready(BKContext *ctx, BKNode *n)
+{
+  for (int i = 0; i < ctx->nundo; i++) {
+    if (ctx->undo[i].node == n) {
+      ctx->undo[i].redo_ready = false;
+    }
+  }
+}
+
 static int undo_record(BKContext *ctx, BKNode *n, int kind, bool force)
 {
   if (!ctx || ctx->in_undo || (!ctx->in_input && !force)) {
+    if (ctx && !ctx->in_undo) {
+      undo_clear_redo_ready(ctx, n); /* an unrecorded edit still changes the live text */
+    }
     return BK_UNDO_SKIPPED;
   }
   for (const BKNode *p = n; p; p = p->parent) {
     if (p->cls->flags & CLS_POPUP) {
+      undo_clear_redo_ready(ctx, n);
       return BK_UNDO_SKIPPED; /* popup internals (picker sliders): the owner records */
     }
   }
@@ -4209,6 +4226,7 @@ static int undo_record(BKContext *ctx, BKNode *n, int kind, bool force)
     const bool typing_burst = kind == 1 && top->kind == 1 && top->node == n &&
                               ctx->interaction - top->interaction <= 24;
     if (same_interaction || typing_burst) {
+      undo_clear_redo_ready(ctx, n);
       return BK_UNDO_SKIPPED; /* same interaction or typing burst: keep the first "before" */
     }
   }
@@ -4225,6 +4243,7 @@ static int undo_record(BKContext *ctx, BKNode *n, int kind, bool force)
       return BK_UNDO_FAILED;
     }
   }
+  undo_clear_redo_ready(ctx, n); /* the edit about to happen supersedes any cached redo snapshot */
   if (force) {
     ctx->interaction++; /* a host-driven edit is its own undo step, apart from the edit before */
   }

@@ -255,6 +255,28 @@ int main(void)
     g_ua = g_ub = NULL;
   }
 
+  /* a new edit invalidates a cached redo snapshot left by a failed undo restore */
+  {
+    BKNode *r = BK_node_new("column");
+    BKNode *t = BK_node_new("textarea");
+    BK_set_str(t, "value", "");
+    BK_node_add(r, t, -1);
+    BKContext *c = BK_context_new(r);
+    BK_focus_node(c, t);
+    BK_key(c, "X", "X", 0);
+    CHECK(strcmp(BK_textarea_text(t), "X") == 0);
+    bk_test_fail_restore_once(t);
+    CHECK(BK_undo(c) == 0); /* restore failed; the redo snapshot "X" stays cached */
+    BK_key(c, "Y", "Y", 0); /* coalesces into the same typing step and invalidates that cache */
+    CHECK(strcmp(BK_textarea_text(t), "XY") == 0);
+    CHECK(BK_undo(c) == 1);
+    CHECK(strcmp(BK_textarea_text(t), "") == 0);
+    CHECK(BK_redo(c) != 0);
+    CHECK(strcmp(BK_textarea_text(t), "XY") == 0); /* redo follows the new text, not stale "X" */
+    BK_context_free(c);
+    BK_node_free(r);
+  }
+
   /* --- random edits against a reference buffer ----------------------------------------- */
   enum { CAP = 8192 };
   static char ref[CAP];
