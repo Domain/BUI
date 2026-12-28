@@ -822,6 +822,16 @@ static float caret_x(const TAData *t, int off)
   return bk_text_width(t->text + t->lines[line], off - t->lines[line], false);
 }
 
+/* Cache the caret column for Up/Down. Retry a degraded line index first; if rebuilding still
+ * fails, keep the last good column instead of measuring from the start of the text. */
+static void ta_want_x(BKNode *n, TAData *t)
+{
+  ta_sync(n);
+  if (t->wrapped_px >= 0) {
+    t->want_x = caret_x(t, t->caret);
+  }
+}
+
 void BK_textarea_pos(BKNode *n, int offset, float *r_x, float *r_y, float *r_h)
 {
   const TAData *t = TA(n);
@@ -913,7 +923,7 @@ static int ta_press(BKNode *n, BKEvent *e)
     }
   }
   move(t, offset_at(n, e->x, e->y), EV_SHIFT(e));
-  t->want_x = caret_x(t, t->caret);
+  ta_want_x(n, t);
   bk_invalidate(n);
   return 1;
 }
@@ -1105,7 +1115,7 @@ static int ta_key(BKNode *n, BKEvent *e)
     return 0;
   }
   if (!keep_x) {
-    t->want_x = caret_x(t, t->caret);
+    ta_want_x(n, t);
   }
   if (edited) {
     ta_emit_change(n);

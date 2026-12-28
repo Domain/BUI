@@ -19,6 +19,7 @@ static int g_fail = 0;
 
 void bk_test_fail_undo_snapshot_once(BKNode *n);
 void bk_test_fail_restore_once(BKNode *n);
+void bk_undo_record(BKNode *n, int kind);
 
 static BKNode *g_u;
 static int g_release;
@@ -218,6 +219,7 @@ int main(void)
     CHECK(BK_undo(ctx2) == 1);
     CHECK(strcmp(BK_textarea_text(ua), "a0") == 0);
     CHECK(strcmp(BK_textarea_text(ub), "R") == 0);
+    bk_undo_record(ub, 0); /* an unrelated numeric edit must not clear the prepared text snapshot */
     CHECK(BK_undo(ctx2) == 1); /* retry the failed entry */
     CHECK(strcmp(BK_textarea_text(ub), "p") == 0);
     CHECK(BK_redo(ctx2) != 0);
