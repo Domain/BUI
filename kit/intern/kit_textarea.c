@@ -525,6 +525,7 @@ void BK_textarea_insert(BKNode *n, int off, const char *text)
     t->caret += len;
   }
   t->anchor = -1;
+  bk_undo_forget_redo(n); /* silent edit: cached redo snapshots for this node are stale */
   ta_reindex_edit(n, off, 0, len);
   bk_invalidate(n);
 }
@@ -542,6 +543,7 @@ void BK_textarea_delete(BKNode *n, int a, int b)
     t->caret = BK_MAX(a, t->caret - (b - a));
   }
   t->anchor = -1;
+  bk_undo_forget_redo(n); /* silent edit: cached redo snapshots for this node are stale */
   ta_reindex_edit(n, a, b - a, 0);
   bk_invalidate(n);
 }

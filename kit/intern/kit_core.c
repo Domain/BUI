@@ -4396,6 +4396,16 @@ static int undo_find(const BKContext *ctx, const BKUndo *want)
   return -1;
 }
 
+/* A silent setter changed the node text: cached redo snapshots for it are stale. Edits during
+ * replay (in_undo) are excluded so a retry keeps the snapshots prepared before replay began. */
+void bk_undo_forget_redo(BKNode *n)
+{
+  BKContext *ctx = bk_ctx(n);
+  if (ctx && !ctx->in_undo) {
+    undo_clear_redo_ready(ctx, n);
+  }
+}
+
 int BK_undo(BKContext *ctx)
 {
   if (ctx->in_undo) {

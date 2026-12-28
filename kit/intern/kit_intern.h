@@ -763,6 +763,8 @@ void bk_undo_record(BKNode *n, int kind);
 int bk_undo_record_checked(BKNode *n, int kind);
 /* The same for a host-driven textarea edit: recorded outside input dispatch as its own undo step. */
 int bk_undo_record_force(BKNode *n, int kind);
+/* A silent programmatic edit outside replay invalidates cached redo snapshots for the node. */
+void bk_undo_forget_redo(BKNode *n);
 void bk_anim_start(BKNode *n);
 BKNode *bk_next_editable(BKNode *from, int dir);
 void bk_event(BKNode *n, int kind, int mods, const BKEvent *e);

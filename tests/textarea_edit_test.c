@@ -277,6 +277,28 @@ int main(void)
     BK_node_free(r);
   }
 
+  /* a direct API edit between a failed undo and its retry is kept by redo */
+  {
+    BKNode *r = BK_node_new("column");
+    BKNode *t = BK_node_new("textarea");
+    BK_set_str(t, "value", "");
+    BK_node_add(r, t, -1);
+    BKContext *c = BK_context_new(r);
+    BK_focus_node(c, t);
+    BK_key(c, "X", "X", 0);
+    CHECK(strcmp(BK_textarea_text(t), "X") == 0);
+    bk_test_fail_restore_once(t);
+    CHECK(BK_undo(c) == 0); /* the failed attempt must not leave "X" cached for redo */
+    BK_textarea_insert(t, 1, "Y"); /* silent setter: does not record an undo step */
+    CHECK(strcmp(BK_textarea_text(t), "XY") == 0);
+    CHECK(BK_undo(c) == 1);
+    CHECK(strcmp(BK_textarea_text(t), "") == 0);
+    CHECK(BK_redo(c) != 0);
+    CHECK(strcmp(BK_textarea_text(t), "XY") == 0); /* redo captures the live text on retry */
+    BK_context_free(c);
+    BK_node_free(r);
+  }
+
   /* --- random edits against a reference buffer ----------------------------------------- */
   enum { CAP = 8192 };
   static char ref[CAP];
